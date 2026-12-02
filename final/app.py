@@ -561,9 +561,14 @@ elif menu == "3. 📈 Động Lực Học Tập & Quỹ Đạo l_align - l_unifo
     ])
 
     with tab_d1:
+        bench_all_df = data["all_bench_results"]
+        gamma_lookup = {}
+        for ds_item in ("Beauty", "Gowalla", "Yelp2018"):
+            sub_dau = bench_all_df[(bench_all_df["dataset"] == ds_item) & (bench_all_df["method"] == "DirectAU")]
+            gamma_lookup[ds_item] = f"{float(sub_dau.iloc[0]['gamma']):g}" if not sub_dau.empty and pd.notna(sub_dau.iloc[0]["gamma"]) else "-"
         ds_dyn = st.radio(
             "Chọn Bộ Dữ Liệu Thực Nghiệm Để Quan Sát Quá Trình Hội Tụ:",
-            ["Beauty (γ = 0.5)", "Gowalla (γ = 1.0)", "Yelp2018 (γ = 2.0)"],
+            [f"{ds_item} (γ = {gamma_lookup[ds_item]})" for ds_item in ("Beauty", "Gowalla", "Yelp2018")],
             horizontal=True,
         )
         ds_key = ds_dyn.split()[0]
@@ -645,7 +650,7 @@ elif menu == "3. 📈 Động Lực Học Tập & Quỹ Đạo l_align - l_unifo
             {"Method": "DGCF", "Family": "Disentangled GNN + BPR", "l_uniform": -3.44, "l_align": 0.608, "NDCG@20": 0.0600, "Recall@20": 0.1283},
             {"Method": "ENMF", "Family": "Whole-Data All-Negative MSE", "l_uniform": -3.54, "l_align": 0.620, "NDCG@20": 0.0606, "Recall@20": 0.1282},
             {"Method": "CLRec", "Family": "Contrastive InfoNCE Loss", "l_uniform": -3.61, "l_align": 0.628, "NDCG@20": 0.0651, "Recall@20": 0.1337},
-            {"Method": "DirectAU (Ours)", "Family": "Direct Alignment + Uniformity (MF)", "l_uniform": -3.74, "l_align": 0.578, "NDCG@20": 0.0686, "Recall@20": 0.1400},
+            {"Method": "DirectAU (Ours)", "Family": "Direct Alignment + Uniformity (MF)", "l_uniform": -3.73, "l_align": 0.585, "NDCG@20": 0.0686, "Recall@20": 0.1400},
         ])
 
         fig_p4 = px.scatter(
@@ -666,6 +671,7 @@ elif menu == "3. 📈 Động Lực Học Tập & Quỹ Đạo l_align - l_unifo
             height=480,
         )
         st.plotly_chart(fig_p4, width="stretch")
+        st.caption("Ghi chú: Tọa độ (l_uniform, l_align) được số hóa từ Figure 4 (trang 6) của bài báo DirectAU; giá trị NDCG@20 và Recall@20 lấy từ Table 2.")
 
 
 # =====================================================================
@@ -684,6 +690,7 @@ elif menu == "4. 🧪 Nghiên Cứu Triệt Tiêu (Ablation) & Độ Nhạy Tham
 
     with tab_ab:
         st.subheader("1. Chứng Minh Thực Nghiệm Vai Trò Không Thể Thiếu Của Cả Alignment Lẫn Uniformity (`beauty_ablation_history.csv`)")
+        st.caption("Lưu ý: Hình 5 trong bài báo gốc chạy 50 epoch trên Yelp2018; bảng dữ liệu bên dưới tái lập cùng hiện tượng trên tập Beauty.")
         fig_ab, axes_ab = plt.subplots(1, 3, figsize=(15, 4.4))
         configs_ab = [
             ("align_only", "1. Chỉ Tối Ưu l_align (γ = 0)\n(Sụp đổ biểu diễn - Collapse!)", "#dc2626"),
@@ -743,11 +750,12 @@ elif menu == "4. 🧪 Nghiên Cứu Triệt Tiêu (Ablation) & Độ Nhạy Tham
 
     with tab_gm:
         st.subheader("2. Khảo Sát Độ Nhạy Siêu Tham Số $\\gamma$ (`beauty_gamma_sensitivity.csv` — Section 5.6 / Figure 6)")
+        best_val_row = gamma_df.loc[gamma_df["valid_ndcg_at_20"].idxmax()]
         col_gm1, col_gm2 = st.columns([1.05, 1.35])
         with col_gm1:
             st.markdown("##### 📊 Kết Quả Thực Nghiệm Khảo Sát $\\gamma$ Trên Beauty (`process_and_benmark.ipynb`):")
             st.dataframe(
-                gamma_df.style.highlight_max(subset=["test_recall_at_20", "test_ndcg_at_20"], color="#bbf7d0").format({
+                gamma_df.style.highlight_max(subset=["valid_ndcg_at_20"], color="#bbf7d0").format({
                     "gamma": "{:.1f}",
                     "valid_ndcg_at_20": "{:.4f}",
                     "test_recall_at_20": "{:.4f}",
@@ -759,11 +767,18 @@ elif menu == "4. 🧪 Nghiên Cứu Triệt Tiêu (Ablation) & Độ Nhạy Tham
                 }),
                 width="stretch",
             )
+            st.caption(
+                f"Chọn siêu tham số chuẩn theo **Validation NDCG@20** (không dùng Test): "
+                f"trên bảng hiện tại đạt đỉnh tại **γ = {best_val_row['gamma']:.1f}** "
+                f"(Valid NDCG@20 = `{best_val_row['valid_ndcg_at_20']:.4f}`, "
+                f"Test Recall@20 = `{best_val_row['test_recall_at_20']:.4f}`, "
+                f"Test NDCG@20 = `{best_val_row['test_ndcg_at_20']:.4f}`)."
+            )
             st.info(
                 """
-💡 **Quy luật phụ thuộc mật độ dữ liệu (Section 5.6):**
-- **Beauty** (trung bình chỉ `8.9` tương tác/user): Đạt đỉnh tại **$\\gamma^* = 0.5$**.
-- **Yelp2018** (`49.3` tương tác/user) & **Gowalla** (`34.4` tương tác/user): Số tương tác/user lớn khiến lực kéo $l_{\\text{align}}$ mạnh hơn, dễ làm các item phổ biến chụm lại, do đó cần $\\gamma$ lớn hơn (**$\\gamma^* = 1.0 - 2.0$** trên Yelp2018 và **$\\gamma^* = 1.0 - 5.0$** trên Gowalla).
+💡 **Quy luật phụ thuộc mật độ dữ liệu (Section 5.6 & Mã nguồn tác giả):**
+- **Beauty** (trung bình `8.9` tương tác/user, `batch_size = 256`): Đạt đỉnh tại **$\\gamma^* = 0.5$** (`Recall@20 = 0.1400`, `NDCG@20 = 0.0686`).
+- **Gowalla** (`34.4` tương tác/user, `batch_size = 1024`) & **Yelp2018** (`49.3` tương tác/user, `batch_size = 1024`): Số tương tác/user lớn khiến lực kéo $l_{\\text{align}}$ mạnh hơn, cần $\\gamma$ lớn hơn (**$\\gamma^* = 5.0$** trên Gowalla và **$\\gamma^* = 1.0$** theo NDCG@20 / **$2.0$** theo Recall@20 trên Yelp2018).
 """
             )
 
@@ -771,25 +786,26 @@ elif menu == "4. 🧪 Nghiên Cứu Triệt Tiêu (Ablation) & Độ Nhạy Tham
             gammas_str = ["0.2", "0.5", "1", "2", "5", "10"]
             paper_gamma_data = {
                 "Beauty (Paper Fig. 6a, γ*=0.5)": {
-                    "Recall@20": [0.1345, 0.1400, 0.1362, 0.1250, 0.0980, 0.0885],
-                    "NDCG@20": [0.0655, 0.0686, 0.0668, 0.0615, 0.0490, 0.0445],
+                    "Recall@20": [0.1248, 0.1400, 0.1344, 0.1266, 0.1030, 0.0874],
+                    "NDCG@20": [0.0574, 0.0686, 0.0671, 0.0635, 0.0507, 0.0436],
                 },
                 "Gowalla (Paper Fig. 6b, γ*=5.0)": {
-                    "Recall@20": [0.1180, 0.1490, 0.1760, 0.1950, 0.2014, 0.1910],
-                    "NDCG@20": [0.0690, 0.0870, 0.1020, 0.1135, 0.1170, 0.1120],
+                    "Recall@20": [0.0331, 0.1535, 0.1809, 0.1956, 0.2014, 0.1892],
+                    "NDCG@20": [0.0200, 0.0893, 0.1051, 0.1144, 0.1170, 0.1080],
                 },
-                "Yelp2018 (Paper Fig. 6c, γ*=1.0-2.0)": {
-                    "Recall@20": [0.0690, 0.0950, 0.1096, 0.1099, 0.0990, 0.0890],
-                    "NDCG@20": [0.0430, 0.0595, 0.0691, 0.0690, 0.0620, 0.0560],
+                "Yelp2018 (Paper Fig. 6c, γ*=1.0 / 2.0)": {
+                    "Recall@20": [0.0512, 0.0986, 0.1096, 0.1099, 0.1009, 0.0870],
+                    "NDCG@20": [0.0305, 0.0610, 0.0691, 0.0690, 0.0630, 0.0532],
                 },
             }
             fig_g, axes_g = plt.subplots(1, 3, figsize=(11.5, 3.8))
             for ax, (ds_title, vals) in zip(axes_g, paper_gamma_data.items()):
                 ax.plot(gammas_str, vals["Recall@20"], "s-", color="#dc2626", lw=2, label="Recall@20")
                 ax.plot(gammas_str, vals["NDCG@20"], "o-", color="#2563eb", lw=2, label="NDCG@20")
-                best_idx = int(np.argmax(vals["Recall@20"]))
-                ax.scatter([gammas_str[best_idx]], [vals["Recall@20"][best_idx]], color="#dc2626", s=110, marker="*", zorder=5)
-                ax.scatter([gammas_str[best_idx]], [vals["NDCG@20"][best_idx]], color="#2563eb", s=110, marker="*", zorder=5)
+                best_rec_idx = int(np.argmax(vals["Recall@20"]))
+                best_ndcg_idx = int(np.argmax(vals["NDCG@20"]))
+                ax.scatter([gammas_str[best_rec_idx]], [vals["Recall@20"][best_rec_idx]], color="#dc2626", s=110, marker="*", zorder=5)
+                ax.scatter([gammas_str[best_ndcg_idx]], [vals["NDCG@20"][best_ndcg_idx]], color="#2563eb", s=110, marker="*", zorder=5)
                 ax.set_title(ds_title, fontsize=9.5, fontweight="bold")
                 ax.set_xlabel("Trọng số γ")
                 ax.grid(True, linestyle=":")
@@ -832,35 +848,45 @@ elif menu == "5. 🏆 Đối Sánh Toàn Diện: Thực Nghiệm Tự Chạy vs 
         k4.success(f"🥇 **Yelp2018 DirectAU Recall@20**\n**{y_dau['test_recall@20_all']:.4f}**")
 
         st.markdown("##### 📋 Kết quả Full-Item Ranking trên toàn bộ Users & toàn bộ Catalog Items của cả 3 bộ dữ liệu (`all_datasets_benchmark_results.csv`):")
+        preferred_cols = [
+            "dataset",
+            "method",
+            "gamma",
+            "n_seeds",
+            "optimizer",
+            "learning_rate",
+            "batch_size",
+            "best_epoch",
+            "epochs_run",
+            "test_recall@10_all",
+            "test_recall@20_all",
+            "test_recall@20_std",
+            "test_recall@50_all",
+            "test_ndcg@10_all",
+            "test_ndcg@20_all",
+            "test_ndcg@20_std",
+            "test_ndcg@50_all",
+            "evaluated_users_all",
+            "catalog_items",
+            "model_path",
+        ]
+        display_cols = [c for c in preferred_cols if c in all_bench.columns]
+        fmt_map = {
+            "gamma": lambda v: "-" if pd.isna(v) else f"{v:.1f}",
+            "learning_rate": "{:.0e}",
+            "test_recall@10_all": "{:.4f}",
+            "test_recall@20_all": "{:.4f}",
+            "test_recall@20_std": "{:.4f}",
+            "test_recall@50_all": "{:.4f}",
+            "test_ndcg@10_all": "{:.4f}",
+            "test_ndcg@20_all": "{:.4f}",
+            "test_ndcg@20_std": "{:.4f}",
+            "test_ndcg@50_all": "{:.4f}",
+            "evaluated_users_all": "{:,}",
+            "catalog_items": "{:,}",
+        }
         st.dataframe(
-            all_bench[
-                [
-                    "dataset",
-                    "method",
-                    "gamma",
-                    "best_epoch",
-                    "epochs_run",
-                    "test_recall@10_all",
-                    "test_recall@20_all",
-                    "test_recall@50_all",
-                    "test_ndcg@10_all",
-                    "test_ndcg@20_all",
-                    "test_ndcg@50_all",
-                    "evaluated_users_all",
-                    "catalog_items",
-                    "model_path",
-                ]
-            ].style.format({
-                "gamma": lambda v: "-" if pd.isna(v) else f"{v:.1f}",
-                "test_recall@10_all": "{:.4f}",
-                "test_recall@20_all": "{:.4f}",
-                "test_recall@50_all": "{:.4f}",
-                "test_ndcg@10_all": "{:.4f}",
-                "test_ndcg@20_all": "{:.4f}",
-                "test_ndcg@50_all": "{:.4f}",
-                "evaluated_users_all": "{:,}",
-                "catalog_items": "{:,}",
-            }),
+            all_bench[display_cols].style.format({k: v for k, v in fmt_map.items() if k in display_cols}),
             width="stretch",
         )
 
