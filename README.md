@@ -378,25 +378,71 @@ Toàn bộ 3 bộ dữ liệu được tải bằng một hàm xử lý thống 
 ### 4. Kết Quả Thực Nghiệm & Đánh Giá (`final/benchmark_results/`)
 
 #### A. Kết quả Full-Item Ranking trên toàn bộ Users & Catalog Items (`all_datasets_benchmark_results.csv`)
-Bảng dưới tổng hợp giá trị **trung bình ± độ lệch chuẩn qua 5 seeds `(0, 1, 2, 3, 4)`** trên **100% users và 100% catalog items** chạy trên GPU `RTX 3050 6GB`, đặt cạnh số liệu tham chiếu trong **Table 2** của [`ref/DirectAU.pdf`](ref/DirectAU.pdf):
+Bảng dưới tổng hợp giá trị **trung bình ± độ lệch chuẩn qua 5 seeds `(0, 1, 2, 3, 4)`** trên **100% users và 100% catalog items** chạy trên GPU `RTX 3050 6GB`:
 
-| Bộ Dữ Liệu | Phương Pháp | $\gamma$ | Avg Best / Run Ep | Recall@10 | Recall@20 | Recall@50 | NDCG@10 | NDCG@20 | NDCG@50 | Paper Table 2 (`R@20 / N@20`) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Beauty** | `BPR` | — | `107 / 118` | `0.0816 ± 0.0027` | `0.1180 ± 0.0051` | `0.1809 ± 0.0063` | `0.0453 ± 0.0016` | `0.0548 ± 0.0022` | `0.0677 ± 0.0024` | `0.1153 / 0.0534` |
-| **Beauty** | **`DirectAU`** | `0.5` | `198 / 209` | **`0.1003 ± 0.0019`** | **`0.1401 ± 0.0016`** | **`0.2068 ± 0.0016`** | **`0.0583 ± 0.0008`** | **`0.0687 ± 0.0006`** | **`0.0824 ± 0.0005`** | `0.1400 / 0.0686` |
-| **Gowalla** | `BPR` | — | `107 / 118` | `0.0943 ± 0.0006` | `0.1375 ± 0.0008` | `0.2216 ± 0.0026` | `0.0688 ± 0.0008` | `0.0812 ± 0.0008` | `0.1016 ± 0.0010` | `0.1263 / 0.0736` |
-| **Gowalla** | **`DirectAU`** | `5.0` | `115 / 126` | **`0.1382 ± 0.0010`** | **`0.2001 ± 0.0014`** | **`0.3127 ± 0.0017`** | **`0.0983 ± 0.0010`** | **`0.1161 ± 0.0011`** | **`0.1436 ± 0.0012`** | `0.2014 / 0.1170` |
-| **Yelp2018** | `BPR` | — | `105 / 116` | `0.0427 ± 0.0007` | `0.0710 ± 0.0009` | `0.1324 ± 0.0014` | `0.0344 ± 0.0008` | `0.0438 ± 0.0009` | `0.0616 ± 0.0010` | `0.0693 / 0.0428` |
-| **Yelp2018** | **`DirectAU`** | `1.0` | `95 / 106` | **`0.0694 ± 0.0011`** | **`0.1099 ± 0.0009`** | **`0.1934 ± 0.0011`** | **`0.0561 ± 0.0010`** | **`0.0696 ± 0.0010`** | **`0.0937 ± 0.0009`** | `0.1096 / 0.0691` |
+| Bộ Dữ Liệu | Phương Pháp | $\gamma$ | Avg Best / Run Ep | Recall@10 | Recall@20 | Recall@50 | NDCG@10 | NDCG@20 | NDCG@50 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Beauty** | `BPR` | — | `107 / 118` | `0.0816 ± 0.0027` | `0.1180 ± 0.0051` | `0.1809 ± 0.0063` | `0.0453 ± 0.0016` | `0.0548 ± 0.0022` | `0.0677 ± 0.0024` |
+| **Beauty** | **`DirectAU`** | `0.5` | `198 / 209` | **`0.1003 ± 0.0019`** | **`0.1401 ± 0.0016`** | **`0.2068 ± 0.0016`** | **`0.0583 ± 0.0008`** | **`0.0687 ± 0.0006`** | **`0.0824 ± 0.0005`** |
+| **Gowalla** | `BPR` | — | `107 / 118` | `0.0943 ± 0.0006` | `0.1375 ± 0.0008` | `0.2216 ± 0.0026` | `0.0688 ± 0.0008` | `0.0812 ± 0.0008` | `0.1016 ± 0.0010` |
+| **Gowalla** | **`DirectAU`** | `5.0` | `115 / 126` | **`0.1382 ± 0.0010`** | **`0.2001 ± 0.0014`** | **`0.3127 ± 0.0017`** | **`0.0983 ± 0.0010`** | **`0.1161 ± 0.0011`** | **`0.1436 ± 0.0012`** |
+| **Yelp2018** | `BPR` | — | `105 / 116` | `0.0427 ± 0.0007` | `0.0710 ± 0.0009` | `0.1324 ± 0.0014` | `0.0344 ± 0.0008` | `0.0438 ± 0.0009` | `0.0616 ± 0.0010` |
+| **Yelp2018** | **`DirectAU`** | `1.0` | `95 / 106` | **`0.0694 ± 0.0011`** | **`0.1099 ± 0.0009`** | **`0.1934 ± 0.0011`** | **`0.0561 ± 0.0010`** | **`0.0696 ± 0.0010`** | **`0.0937 ± 0.0009`** |
 
 - **Mức cải thiện tương đối của DirectAU so với BPRMF dưới cùng giao thức công bằng:**
   - **Beauty** (`22,363` users / `12,101` items): **`+18.7%`** `Recall@20` (`0.1180 -> 0.1401`), **`+25.3%`** `NDCG@20` (`0.0548 -> 0.0687`).
   - **Gowalla** (`29,858` users / `40,981` items): **`+45.5%`** `Recall@20` (`0.1375 -> 0.2001`), **`+43.1%`** `NDCG@20` (`0.0812 -> 0.1161`).
   - **Yelp2018** (`31,668` users / `38,048` items): **`+54.9%`** `Recall@20` (`0.0710 -> 0.1099`), **`+58.7%`** `NDCG@20` (`0.0438 -> 0.0696`).
-- **Độ khớp với bài báo gốc:** Trên toàn bộ 18 chỉ số của `DirectAU` (3 tập × 6 độ đo), độ lệch tuyệt đối lớn nhất so với Table 2 của `ref/DirectAU.pdf` chỉ là **`0.0013`** (ví dụ Beauty `R@20: 0.1401` vs `0.1400`, `N@20: 0.0687` vs `0.0686`; Gowalla `R@50: 0.3127` vs `0.3127`; Yelp2018 `R@20: 0.1099` vs `0.1096`, `N@20: 0.0696` vs `0.0691`). Baseline `BPRMF` cũng hội tụ đầy đủ (`~105–107` best epochs) và đạt điểm ngang hoặc nhỉnh hơn nhẹ so với Table 2.
 - Chi tiết toàn bộ 30 lượt chạy từng seed được lưu tại [`final/benchmark_results/all_datasets_seed_results.csv`](final/benchmark_results/all_datasets_seed_results.csv).
 
-#### B. Nghiên cứu Triệt tiêu (`beauty_ablation_history.csv`), Độ nhạy $\gamma$ (`beauty_gamma_sensitivity.csv`) & Hình học $\mathbb{S}^{63}$
+#### B. Đối Chiếu Chi Tiết: Kết Quả Tái Lập vs Bài Báo Gốc (Kiểm Định Sai Lệch)
+
+##### 1. Đối chiếu toàn bộ 36 chỉ số với Table 2 ([`ref/DirectAU.pdf`](ref/DirectAU.pdf), trang 6)
+
+| Bộ Dữ Liệu | Độ Đo | `BPRMF` (Tự chạy) | `BPRMF` (Bài báo) | Sai lệch $\Delta$ (`BPR`) | `DirectAU` (Tự chạy) | `DirectAU` (Bài báo) | Sai lệch $\Delta$ (`DirectAU`) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Beauty** | `Recall@10` | `0.0816` | `0.0806` | `+0.0010 (+1.26%)` | `0.1003` | `0.1002` | `+0.0001 (+0.07%)` |
+| **Beauty** | `Recall@20` | `0.1180` | `0.1153` | `+0.0027 (+2.38%)` | `0.1401` | `0.1400` | `+0.0001 (+0.05%)` |
+| **Beauty** | `Recall@50` | `0.1809` | `0.1763` | `+0.0046 (+2.60%)` | `0.2068` | `0.2062` | `+0.0006 (+0.31%)` |
+| **Beauty** | `NDCG@10` | `0.0453` | `0.0444` | `+0.0009 (+2.12%)` | `0.0583` | `0.0582` | `+0.0001 (+0.24%)` |
+| **Beauty** | `NDCG@20` | `0.0548` | `0.0534` | `+0.0014 (+2.63%)` | `0.0687` | `0.0686` | `+0.0001 (+0.14%)` |
+| **Beauty** | `NDCG@50` | `0.0677` | `0.0658` | `+0.0019 (+2.82%)` | `0.0824` | `0.0820` | `+0.0004 (+0.46%)` |
+| **Gowalla** | `Recall@10` | `0.0943` | `0.0866` | `+0.0077 (+8.87%)` | `0.1382` | `0.1394` | `-0.0012 (-0.83%)` |
+| **Gowalla** | `Recall@20` | `0.1375` | `0.1263` | `+0.0112 (+8.88%)` | `0.2001` | `0.2014` | `-0.0013 (-0.66%)` |
+| **Gowalla** | `Recall@50` | `0.2216` | `0.2040` | `+0.0176 (+8.64%)` | `0.3127` | `0.3127` | `0.0000 (0.00%)` |
+| **Gowalla** | `NDCG@10` | `0.0688` | `0.0622` | `+0.0066 (+10.63%)` | `0.0983` | `0.0991` | `-0.0008 (-0.76%)` |
+| **Gowalla** | `NDCG@20` | `0.0812` | `0.0736` | `+0.0076 (+10.26%)` | `0.1161` | `0.1170` | `-0.0009 (-0.73%)` |
+| **Gowalla** | `NDCG@50` | `0.1016` | `0.0926` | `+0.0090 (+9.77%)` | `0.1436` | `0.1442` | `-0.0006 (-0.40%)` |
+| **Yelp2018** | `Recall@10` | `0.0427` | `0.0416` | `+0.0011 (+2.70%)` | `0.0694` | `0.0684` | `+0.0010 (+1.43%)` |
+| **Yelp2018** | `Recall@20` | `0.0710` | `0.0693` | `+0.0017 (+2.42%)` | `0.1099` | `0.1096` | `+0.0003 (+0.28%)` |
+| **Yelp2018** | `Recall@50` | `0.1324` | `0.1293` | `+0.0031 (+2.37%)` | `0.1934` | `0.1935` | `-0.0001 (-0.04%)` |
+| **Yelp2018** | `NDCG@10` | `0.0344` | `0.0335` | `+0.0009 (+2.64%)` | `0.0561` | `0.0553` | `+0.0008 (+1.44%)` |
+| **Yelp2018** | `NDCG@20` | `0.0438` | `0.0428` | `+0.0010 (+2.43%)` | `0.0696` | `0.0691` | `+0.0005 (+0.68%)` |
+| **Yelp2018** | `NDCG@50` | `0.0616` | `0.0602` | `+0.0014 (+2.40%)` | `0.0937` | `0.0933` | `+0.0004 (+0.46%)` |
+
+*(Ghi chú: cột tự chạy là trung bình qua 5 seeds; hiệu $\Delta$ tính trên giá trị chính xác trước khi làm tròn 4 chữ số).*
+
+##### 2. Đối chiếu độ nhạy $\gamma$ trên Beauty (`beauty_gamma_sensitivity.csv`, 1 seed) vs Figure 6a (5 seeds)
+
+| $\gamma$ | `Recall@20` (Tự chạy) | `Recall@20` (Fig. 6a) | $\Delta$ `Recall@20` | `NDCG@20` (Tự chạy) | `NDCG@20` (Fig. 6a) | $\Delta$ `NDCG@20` |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0.2` | `0.1214` | `0.1248` | `-0.0034` | `0.0563` | `0.0574` | `-0.0011` |
+| **`0.5`** | **`0.1393`** | **`0.1400`** | `-0.0007` | **`0.0681`** | **`0.0686`** | `-0.0005` |
+| `1.0` | `0.1355` | `0.1344` | `+0.0011` | `0.0671` | `0.0671` | `0.0000` |
+| `2.0` | `0.1298` | `0.1266` | `+0.0032` | `0.0648` | `0.0635` | `+0.0013` |
+| `5.0` | `0.1036` | `0.1030` | `+0.0006` | `0.0520` | `0.0507` | `+0.0013` |
+| `10.0` | `0.0772` | `0.0874` | `-0.0102` | `0.0384` | `0.0436` | `-0.0052` |
+
+##### 3. Kết luận kiểm định & giải thích nguyên nhân sai lệch
+- **Tiền xử lý dữ liệu (Table 1):** Khớp **100%** (sai lệch `0%`) về số lượng Users, Items và Interactions trên cả 3 tập dữ liệu (`Beauty`, `Gowalla`, `Yelp2018`).
+- **`DirectAU` (Table 2 — 18 chỉ số):** **Không có sai lệch hệ thống.** Có **17/18 chỉ số nằm gọn trong $\pm 1\sigma$** (và **18/18 trong $\pm 2\sigma$**) của phân phối 5 seeds; độ lệch tuyệt đối lớn nhất chỉ **`0.0013`** (`-0.83%` đến `+1.44%`), hoàn toàn do biến thiên ngẫu nhiên của 5 seeds (`RO_RS` split + khởi tạo trọng số + xáo trộn batch) và khác biệt phiên bản PyTorch/CUDA.
+- **`BPRMF` (Table 2 — 18 chỉ số):** Cao hơn nhẹ bài báo trên `Beauty` (`+1.26%` đến `+2.82%`, 6/6 chỉ số vẫn trong $\pm 1\sigma$), `Yelp2018` (`+2.37%` đến `+2.70%`), và **cao hơn đáng kể trên `Gowalla` (`+8.64%` đến `+10.63%`, `+0.0066` đến `+0.0176`)**. Nguyên nhân kỹ thuật:
+  1. Bài báo dò `weight_decay` trong `[0, 1e-8, 1e-6, 1e-4]` và không công bố siêu tham số riêng của `BPRMF` trong repo; trong khi thực nghiệm này cố định cùng `weight_decay = 1e-6`, `batch_size` (`256/1024/1024`), và `lr = 1e-3` cho cả `BPR` và `DirectAU` để so sánh công bằng trên một cấu hình chuẩn.
+  2. `RecBole` mặc định tính `BPRLoss` bằng `-log(1e-10 + sigmoid(pos - neg))`, còn notebook dùng `F.softplus(neg - pos)` ổn định số học hơn và lấy mẫu âm ngẫu nhiên lại mỗi epoch với bộ loại trừ toàn bộ tương tác dương tập train.
+  - Việc baseline `BPRMF` trong thực nghiệm này mạnh hơn mức bài báo công bố càng khẳng định phần vượt trội của `DirectAU` (`+18.7%` đến `+58.7%`) là thực chất.
+- **Độ nhạy $\gamma$ (Fig. 6a) & Ablation Study (Fig. 5):** Đỉnh tối ưu $\gamma^* = 0.5$ trên Beauty khớp sát Figure 6a ($\Delta R@20 = -0.0007$, $\Delta N@20 = -0.0005$). Độ lệch lớn hơn ở cực biên $\gamma = 10.0$ (`-0.0102`) chủ yếu do khảo sát $\gamma$ chỉ chạy 1 seed (`PRIMARY_SEED = 0`) thay vì trung bình 5 seeds. Ngoài ra, phần Ablation Study (`50` epochs) kiểm chứng hiện tượng Dimensional Collapse trên **Beauty** thay vì **Yelp2018** như Figure 5 của bài báo.
+
+#### C. Nghiên cứu Triệt tiêu (`beauty_ablation_history.csv`), Độ nhạy $\gamma$ (`beauty_gamma_sensitivity.csv`) & Hình học $\mathbb{S}^{63}$
 - **Ablation Study trên Beauty (`beauty_ablation_history.csv`, `50` epochs, `100%` users = `22,363`, `PRIMARY_SEED = 0`):**
   - `align_only` ($\gamma = 0$): $l_{\text{align}}$ giảm từ `2.0077` (Epoch 0) xuống `0.0473` (Epoch 50), nhưng $\exp(l_{\text{uniform}})$ tăng vọt gấp **39.7 lần** (từ `0.0238` lên `0.9467`), gây sụp đổ biểu diễn (Dimensional Collapse) làm `Valid NDCG@20` đạt đỉnh ngắn tại `0.0176` (Epoch 3) rồi tụt xuống `0.0094` (Epoch 50).
   - `uniform_only`: Giữ $\exp(l_{\text{uniform}}) \approx 0.0209$ nhưng $l_{\text{align}}$ đứng yên quanh `1.9995`, khiến `Valid NDCG@20` chỉ đạt `0.0019` ở Epoch 50.
@@ -416,7 +462,7 @@ Bảng dưới tổng hợp giá trị **trung bình ± độ lệch chuẩn qua
 - **Hình học không gian biểu diễn trên $\mathbb{S}^{63}$ (`beauty_embedding_geometry.json`, `PRIMARY_SEED = 0`):**
   - `DirectAU` đạt liên kết cặp dương test khít hơn (Positive Test Mean Cosine = **`0.2531 ± 0.2680`**, Mean $\|\tilde{u}-\tilde{i}\|_2^2 =$ **`1.4934`**) và phân tán cặp ngẫu nhiên gọn hơn quanh `0` (`0.0055 ± 0.1364`) so với `BPR` (`0.2411 ± 0.2893`, Mean $\|\tilde{u}-\tilde{i}\|_2^2 = 1.5178`, Random Pairs Mean Cosine = `-0.0027 ± 0.1474`).
 
-#### C. Ứng dụng Tương tác Streamlit (`final/app.py`) gồm 6 Module
+#### D. Ứng dụng Tương tác Streamlit (`final/app.py`) gồm 6 Module
 1. **Hình học Mặt cầu Đơn vị:** Mô phỏng tối ưu hóa trực tiếp trên $\mathbb{S}^1$ (2D) & $\mathbb{S}^2$ (3D xoay 360°) cho 4 chế độ và chứng minh Định lý 1.
 2. **Tiền xử lý Dữ liệu:** Nhật ký tải từ nguồn thống nhất, đối chiếu Table 1, chia tập 80/10/10 và phân phối bậc Long-Tail trên cả 3 tập.
 3. **Động lực Học tập:** Đường cong hội tụ `NDCG@20`, `Recall@20`, quỹ đạo $(l_{\text{uniform}}, l_{\text{align}})$ thực nghiệm và bản đồ 8 phương pháp CF (Figure 4).
