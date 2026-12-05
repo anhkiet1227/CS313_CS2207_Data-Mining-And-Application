@@ -113,19 +113,6 @@ PAPER_FIG6_GAMMA = {
     },
 }
 
-PAPER_TABLE3 = {
-    "MF (Bài báo)": {"BPR": {"Beauty": (0.1153, 0.0534), "Gowalla": (0.1263, 0.0736)}, "DirectAU": {"Beauty": (0.1400, 0.0686), "Gowalla": (0.2014, 0.1170)}},
-    "LGCN-1 (Bài báo)": {"BPR": {"Beauty": (0.1211, 0.0560), "Gowalla": (0.1769, 0.1033)}, "DirectAU": {"Beauty": (0.1444, 0.0700), "Gowalla": (0.2036, 0.1184)}},
-    "LGCN-2 (Bài báo)": {"BPR": {"Beauty": (0.1201, 0.0581), "Gowalla": (0.1871, 0.1097)}, "DirectAU": {"Beauty": (0.1455, 0.0707), "Gowalla": (0.2043, 0.1191)}},
-}
-
-PAPER_TABLE4 = pd.DataFrame([
-    {"Method": "BPRMF", "sec_per_ep": 29.8, "epochs": 59, "total_min": 29, "label": "29 phút (59 ep × 29.8s)"},
-    {"Method": "DirectAU (MF)", "sec_per_ep": 37.3, "epochs": 50, "total_min": 31, "label": "31 phút (50 ep × 37.3s)"},
-    {"Method": "ENMF", "sec_per_ep": 24.8, "epochs": 89, "total_min": 36, "label": "36 phút (89 ep × 24.8s)"},
-    {"Method": "LGCN (GNN)", "sec_per_ep": 228.6, "epochs": 107, "total_min": 408, "label": "408 phút = 6h48m (107 ep × 228.6s)"},
-])
-
 # =====================================================================
 # SIDEBAR ĐIỀU HƯỚNG
 # =====================================================================
@@ -145,7 +132,7 @@ menu = st.sidebar.radio(
         "2. 🧹 Dữ Liệu & Tiền Xử Lý: Beauty, Gowalla, Yelp2018",
         "3. 📈 Hội Tụ & Đối Chứng Bài Báo (l_align - l_uniform)",
         "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ",
-        "5. 🏆 Đối Sánh Toàn Diện & Hiệu Quả Thời Gian",
+        "5. 🏆 Đối Sánh Toàn Diện: BPRMF vs DirectAU",
         "6. 🔍 Demo Gợi Ý Top-K & Kiểm Tra Hit Thực Tế",
     ],
     key="nav_menu",
@@ -165,8 +152,17 @@ st.sidebar.info(
 # =====================================================================
 # HÀM NẠP DỮ LIỆU, CACHE & TÍNH TOÁN NHANH
 # =====================================================================
+def _gamma_files_signature() -> tuple[float, ...]:
+    return tuple(
+        (BENCH_DIR / f"{ds.lower()}_gamma_sensitivity.csv").stat().st_mtime
+        if (BENCH_DIR / f"{ds.lower()}_gamma_sensitivity.csv").exists()
+        else 0.0
+        for ds in DATASETS
+    )
+
+
 @st.cache_data
-def load_csv_artifacts():
+def _load_csv_artifacts_cached(_gamma_sig: tuple[float, ...]):
     data = {}
     data["beauty_audit"] = pd.read_csv(BENCH_DIR / "beauty_preprocessing_audit.csv")
     data["gowalla_audit"] = pd.read_csv(BENCH_DIR / "gowalla_preprocessing_audit.csv")
@@ -197,9 +193,21 @@ def load_csv_artifacts():
         },
     }
     data["ablation"] = pd.read_csv(BENCH_DIR / "beauty_ablation_history.csv")
-    data["gamma"] = pd.read_csv(BENCH_DIR / "beauty_gamma_sensitivity.csv")
+
+    gamma_by_ds = {}
+    for ds in DATASETS:
+        g_path = BENCH_DIR / f"{ds.lower()}_gamma_sensitivity.csv"
+        if g_path.exists():
+            gamma_by_ds[ds] = pd.read_csv(g_path).sort_values("gamma").reset_index(drop=True)
+    data["gamma_by_ds"] = gamma_by_ds
+    data["gamma"] = gamma_by_ds["Beauty"]
+
     data["deg_dist_all"] = json.loads((BENCH_DIR / "all_datasets_degree_distributions.json").read_text(encoding="utf-8"))
     return data
+
+
+def load_csv_artifacts():
+    return _load_csv_artifacts_cached(_gamma_files_signature())
 
 
 def _fast_group_sets(df: pd.DataFrame) -> dict[int, set[int]]:
@@ -407,30 +415,6 @@ def scan_eval_users_hits(dataset_name: str, top_k: int):
         },
         "showcase_users": showcase,
     }
-
-
-def compute_timing_summary(histories: dict, all_bench_df: pd.DataFrame) -> pd.DataFrame:
-    """Tổng hợp thời gian huấn luyện thực tế mới nhất từ *_history.csv & all_datasets_benchmark_results.csv."""
-    rows = []
-    for ds in DATASETS:
-        for method in ("BPR", "DirectAU"):
-            hdf = histories[ds][method]
-            brow = all_bench_df[(all_bench_df["dataset"] == ds) & (all_bench_df["method"] == method)].iloc[0]
-            tr_s = float(hdf["train_seconds"].mean())
-            tot_s = float((hdf["train_seconds"] + hdf["validation_seconds"]).mean())
-            best_ep = float(brow["best_epoch"])
-            run_ep = float(brow["epochs_run"])
-            rows.append({
-                "dataset": ds,
-                "method": "BPRMF" if method == "BPR" else "DirectAU",
-                "train_sec_per_ep": tr_s,
-                "total_sec_per_ep": tot_s,
-                "avg_best_epoch": best_ep,
-                "avg_epochs_run": run_ep,
-                "conv_minutes": (best_ep * tot_s) / 60.0,
-                "total_run_minutes": (run_ep * tot_s) / 60.0,
-            })
-    return pd.DataFrame(rows)
 
 
 def simulate_hypersphere_points(mode: str, n_pairs: int = 18, steps: int = 60, gamma: float = 1.0, dim: int = 2, seed: int = 42):
@@ -841,7 +825,7 @@ elif menu == "3. 📈 Hội Tụ & Đối Chứng Bài Báo (l_align - l_uniform
     all_bench_df = data["all_bench_results"]
 
     tab_d1, tab_d2 = st.tabs([
-        "1. 🚀 Hội Tụ Thực Nghiệm & Đối Chứng 2 Cột (Bài Báo vs Tự Demo)",
+        "1. 🚀 Hội Tụ Thực Nghiệm Theo Epoch (BPRMF vs DirectAU)",
         "2. 🗺️ Mặt Phẳng l_align - l_uniform: BPRMF vs DirectAU (Bài Báo vs Tự Chạy)",
     ])
 
@@ -1011,94 +995,6 @@ elif menu == "3. 📈 Hội Tụ & Đối Chứng Bài Báo (l_align - l_uniform
             )
             st.plotly_chart(fig_traj, width="stretch", key=f"tab31_traj_{ds_key}_{show_ep1}")
 
-        # -----------------------------------------------------------------
-        # ĐỐI CHỨNG 2 CỘT: BÀI BÁO GỐC (1 CỘT) VS TỰ DEMO (1 CỘT)
-        # -----------------------------------------------------------------
-        st.markdown("---")
-        st.subheader(f"⚖️ Đối Chứng Trên Tập {ds_key}: Bài Báo Gốc (`ref/DirectAU.pdf`) vs Thực Nghiệm Tự Demo")
-
-        p_df = PAPER_TABLE2[ds_key]
-        p_bpr = p_df["BPRMF"].tolist()
-        p_dau = p_df["DirectAU"].tolist()
-
-        d_bpr_row = all_bench_df[(all_bench_df["dataset"] == ds_key) & (all_bench_df["method"] == "BPR")].iloc[0]
-        d_dau_row = all_bench_df[(all_bench_df["dataset"] == ds_key) & (all_bench_df["method"] == "DirectAU")].iloc[0]
-        d_bpr = [float(d_bpr_row[METRIC_COL_MAP[m][0]]) for m in METRICS_6]
-        d_bpr_std = [float(d_bpr_row[METRIC_COL_MAP[m][1]]) for m in METRICS_6]
-        d_dau = [float(d_dau_row[METRIC_COL_MAP[m][0]]) for m in METRICS_6]
-        d_dau_std = [float(d_dau_row[METRIC_COL_MAP[m][1]]) for m in METRICS_6]
-
-        shared_ymax = max(max(p_bpr), max(p_dau), max(d_bpr), max(d_dau)) * 1.18
-
-        col_paper, col_demo = st.columns(2)
-        with col_paper:
-            st.markdown("#### 📄 Cột 1: Kết Quả Bài Báo Gốc (`ref/DirectAU.pdf` — Table 2)")
-            pk1, pk2 = st.columns(2)
-            pk1.metric("BPRMF (Bài báo) — R@20 / N@20", f"{p_bpr[1]:.4f} / {p_bpr[4]:.4f}")
-            pk2.metric(
-                "DirectAU (Bài báo) — R@20 / N@20",
-                f"{p_dau[1]:.4f} / {p_dau[4]:.4f}",
-                delta=f"+{(p_dau[1]/p_bpr[1]-1)*100:.1f}% R@20",
-            )
-            fig_p_bar = go.Figure()
-            fig_p_bar.add_trace(go.Bar(
-                name="BPRMF (Bài báo)", x=list(METRICS_6), y=p_bpr,
-                marker_color="#f87171", text=[f"{v:.4f}" for v in p_bpr], textposition="outside",
-            ))
-            fig_p_bar.add_trace(go.Bar(
-                name="DirectAU (Bài báo)", x=list(METRICS_6), y=p_dau,
-                marker_color="#0ea5e9", text=[f"{v:.4f}" for v in p_dau], textposition="outside",
-            ))
-            fig_p_bar.update_layout(
-                barmode="group", template="plotly_white", height=380,
-                yaxis=dict(title="Điểm số (Test)", range=[0, shared_ymax]),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
-                margin=dict(l=45, r=15, t=55, b=35),
-            )
-            st.plotly_chart(fig_p_bar, width="stretch", key=f"tab31_paper_bar_{ds_key}")
-
-        with col_demo:
-            st.markdown("#### 💻 Cột 2: Thực Nghiệm Tự Demo (5 Seeds — `final/benchmark_results`)")
-            dk1, dk2 = st.columns(2)
-            delta_bpr_r20 = d_bpr[1] - p_bpr[1]
-            delta_dau_r20 = d_dau[1] - p_dau[1]
-            dk1.metric(
-                "BPRMF (Tự chạy) — R@20 / N@20",
-                f"{d_bpr[1]:.4f} / {d_bpr[4]:.4f}",
-                delta=f"{delta_bpr_r20:+.4f} vs Bài báo",
-            )
-            dk2.metric(
-                "DirectAU (Tự chạy) — R@20 / N@20",
-                f"{d_dau[1]:.4f} / {d_dau[4]:.4f}",
-                delta=f"{delta_dau_r20:+.4f} ({(delta_dau_r20/p_dau[1])*100:+.2f}%) vs Bài báo",
-            )
-            fig_d_bar = go.Figure()
-            fig_d_bar.add_trace(go.Bar(
-                name="BPRMF (Tự chạy)", x=list(METRICS_6), y=d_bpr,
-                error_y=dict(type="data", array=d_bpr_std, visible=True),
-                marker_color="#dc2626", text=[f"{v:.4f}" for v in d_bpr], textposition="outside",
-            ))
-            fig_d_bar.add_trace(go.Bar(
-                name="DirectAU (Tự chạy)", x=list(METRICS_6), y=d_dau,
-                error_y=dict(type="data", array=d_dau_std, visible=True),
-                marker_color="#2563eb", text=[f"{v:.4f}" for v in d_dau], textposition="outside",
-            ))
-            fig_d_bar.update_layout(
-                barmode="group", template="plotly_white", height=380,
-                yaxis=dict(title="Điểm số (Test, ± std)", range=[0, shared_ymax]),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
-                margin=dict(l=45, r=15, t=55, b=35),
-            )
-            st.plotly_chart(fig_d_bar, width="stretch", key=f"tab31_demo_bar_{ds_key}")
-
-        st.success(
-            f"""
-📌 **Nhận xét đối chứng trên {ds_key}:**
-- **DirectAU tự chạy** khớp sát bài báo (sai lệch `Recall@20` chỉ `{delta_dau_r20:+.4f}`, nằm gọn trong biến thiên 5 random seeds).
-- **BPRMF tự chạy** nhỉnh hơn nhẹ bài báo (`{delta_bpr_r20:+.4f}`) do dùng đồng nhất `weight_decay = 1e-6` và hàm `softplus` ổn định số học — càng khẳng định mức vượt trội của **DirectAU** là thực chất.
-"""
-        )
-
     with tab_d2:
         st.subheader("2. Đối Chiếu BPRMF vs DirectAU Trên Mặt Phẳng (l_uniform, l_align) — Tập Beauty")
         ckpt_stats = compute_beauty_checkpoint_align()
@@ -1198,7 +1094,7 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
     st.title("🧪 Nghiên Cứu Triệt Tiêu (Ablation Study) & Độ Nhạy Siêu Tham Số γ")
     data = load_csv_artifacts()
     ablation_df = data["ablation"]
-    gamma_df = data["gamma"]
+    gamma_by_ds = data["gamma_by_ds"]
     all_bench_df = data["all_bench_results"]
 
     tab_ab, tab_gm = st.tabs([
@@ -1334,30 +1230,44 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
             )
 
     with tab_gm:
-        st.subheader("2. Khảo Sát Độ Nhạy Trọng Số γ (`beauty_gamma_sensitivity.csv` & 3 Bộ Dữ Liệu)")
-        best_val_row = gamma_df.loc[gamma_df["valid_ndcg_at_20"].idxmax()]
-        g_labels = [f"{g:g}" for g in gamma_df["gamma"]]
-        p_b_r20 = PAPER_FIG6_GAMMA["Beauty"]["Recall@20"]
-        p_b_n20 = PAPER_FIG6_GAMMA["Beauty"]["NDCG@20"]
+        avail_gamma_ds = [ds for ds in DATASETS if ds in gamma_by_ds]
+        st.subheader("2. Khảo Sát Độ Nhạy Trọng Số γ (Section 5.6 / Figure 6)")
+        if len(avail_gamma_ds) > 1:
+            ds_gm = st.radio(
+                "Chọn bộ dữ liệu khảo sát chi tiết độ nhạy γ:",
+                avail_gamma_ds,
+                horizontal=True,
+                key="tab42_ds_radio",
+            )
+        else:
+            ds_gm = avail_gamma_ds[0]
+            st.caption("Hiện có dữ liệu quét lưới cho Beauty. Chạy Section 8 trong `final/process_and_benmark.ipynb` để tự động mở khóa đường cong tự chạy cho Gowalla và Yelp2018.")
+
+        cur_gamma_df = gamma_by_ds[ds_gm]
+        p_ds = PAPER_FIG6_GAMMA[ds_gm]
+        best_val_row = cur_gamma_df.loc[cur_gamma_df["valid_ndcg_at_20"].idxmax()]
+        g_labels = [f"{g:g}" for g in cur_gamma_df["gamma"]]
+        p_r20 = p_ds["Recall@20"]
+        p_n20 = p_ds["NDCG@20"]
 
         col_gm1, col_gm2 = st.columns(2)
         with col_gm1:
             fig_g_comp = go.Figure()
             fig_g_comp.add_trace(go.Scatter(
-                x=g_labels, y=gamma_df["test_recall_at_20"], mode="lines+markers",
+                x=g_labels, y=cur_gamma_df["test_recall_at_20"], mode="lines+markers",
                 name="Recall@20 (Tự chạy)", line=dict(color="#dc2626", width=3), marker=dict(size=8),
             ))
             fig_g_comp.add_trace(go.Scatter(
-                x=g_labels, y=p_b_r20, mode="lines+markers",
-                name="Recall@20 (Bài báo Fig. 6a)", line=dict(color="#fca5a5", width=2.2, dash="dash"), marker=dict(size=7, symbol="diamond"),
+                x=g_labels, y=p_r20, mode="lines+markers",
+                name="Recall@20 (Bài báo Fig. 6)", line=dict(color="#fca5a5", width=2.2, dash="dash"), marker=dict(size=7, symbol="diamond"),
             ))
             fig_g_comp.add_trace(go.Scatter(
-                x=g_labels, y=gamma_df["test_ndcg_at_20"], mode="lines+markers",
+                x=g_labels, y=cur_gamma_df["test_ndcg_at_20"], mode="lines+markers",
                 name="NDCG@20 (Tự chạy)", line=dict(color="#2563eb", width=3), marker=dict(size=8),
             ))
             fig_g_comp.add_trace(go.Scatter(
-                x=g_labels, y=p_b_n20, mode="lines+markers",
-                name="NDCG@20 (Bài báo Fig. 6a)", line=dict(color="#93c5fd", width=2.2, dash="dash"), marker=dict(size=7, symbol="diamond"),
+                x=g_labels, y=p_n20, mode="lines+markers",
+                name="NDCG@20 (Bài báo Fig. 6)", line=dict(color="#93c5fd", width=2.2, dash="dash"), marker=dict(size=7, symbol="diamond"),
             ))
             opt_g_str = f"{best_val_row['gamma']:g}"
             fig_g_comp.add_shape(
@@ -1369,24 +1279,25 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
                 text=f"Đỉnh γ* = {opt_g_str}", showarrow=False, xanchor="left", xshift=6,
                 font=dict(color="#15803d", size=12),
             )
+            y_top = float(max(cur_gamma_df["test_recall_at_20"].max(), max(p_r20))) * 1.15
             fig_g_comp.update_layout(
-                title="Beauty: Độ Nhạy Theo γ (Tự Chạy vs Bài Báo Fig. 6a)",
+                title=f"{ds_gm}: Độ Nhạy Theo γ (Tự Chạy vs Bài Báo Fig. 6)",
                 template="plotly_white", height=410,
                 xaxis=dict(title="Trọng số γ", type="category"),
-                yaxis=dict(title="Điểm số (Test)", range=[0.02, 0.16]),
+                yaxis=dict(title="Điểm số (Test)", range=[0, y_top]),
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, font=dict(size=10)),
                 margin=dict(l=45, r=20, t=80, b=40),
             )
-            st.plotly_chart(fig_g_comp, width="stretch", key="tab42_beauty_vs_paper")
+            st.plotly_chart(fig_g_comp, width="stretch", key=f"tab42_ds_vs_paper_{ds_gm}")
 
         with col_gm2:
             fig_trade = make_subplots(specs=[[{"secondary_y": True}]])
             fig_trade.add_trace(go.Scatter(
-                x=g_labels, y=gamma_df["alignment"], mode="lines+markers",
+                x=g_labels, y=cur_gamma_df["alignment"], mode="lines+markers",
                 name="l_align (Càng nhỏ càng khít)", line=dict(color="#f97316", width=2.8), marker=dict(size=8),
             ), secondary_y=False)
             fig_trade.add_trace(go.Scatter(
-                x=g_labels, y=gamma_df["uniformity"], mode="lines+markers",
+                x=g_labels, y=cur_gamma_df["uniformity"], mode="lines+markers",
                 name="l_uniform (Càng âm càng đều)", line=dict(color="#10b981", width=2.8), marker=dict(size=8),
             ), secondary_y=True)
             fig_trade.add_shape(
@@ -1395,78 +1306,136 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
             )
             fig_trade.add_annotation(
                 x=opt_g_str, y=0.98, xref="x", yref="paper",
-                text=f"Cân bằng vàng γ* = {opt_g_str}", showarrow=False, xanchor="left", xshift=6,
+                text="Cân bằng vàng γ*", showarrow=False, xanchor="left", xshift=6,
                 font=dict(color="#15803d", size=12),
             )
+            al_min, al_max = float(cur_gamma_df["alignment"].min()), float(cur_gamma_df["alignment"].max())
+            al_pad = max(0.08, (al_max - al_min) * 0.18)
+            un_min, un_max = float(cur_gamma_df["uniformity"].min()), float(cur_gamma_df["uniformity"].max())
+            un_pad = max(0.15, (un_max - un_min) * 0.18)
             fig_trade.update_layout(
-                title="Cơ Chế Đánh Đổi Alignment – Uniformity Khi Tăng γ (Beauty)",
+                title=f"Cơ Chế Đánh Đổi Alignment – Uniformity Khi Tăng γ ({ds_gm})",
                 template="plotly_white", height=410,
                 xaxis=dict(title="Trọng số γ", type="category"),
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
                 margin=dict(l=45, r=45, t=80, b=40),
             )
-            fig_trade.update_yaxes(title_text="l_align", range=[0.3, 1.0], secondary_y=False)
-            fig_trade.update_yaxes(title_text="l_uniform", range=[-4.1, -2.1], secondary_y=True)
-            st.plotly_chart(fig_trade, width="stretch", key="tab42_tradeoff")
+            fig_trade.update_yaxes(title_text="l_align", range=[max(0.0, al_min - al_pad), al_max + al_pad], secondary_y=False)
+            fig_trade.update_yaxes(title_text="l_uniform", range=[un_min - un_pad, un_max + un_pad], secondary_y=True)
+            st.plotly_chart(fig_trade, width="stretch", key=f"tab42_tradeoff_{ds_gm}")
 
-        st.markdown("##### 📊 Quy Luật Điểm Tối Ưu γ* Trên Cả 3 Bộ Dữ Liệu (Đường Cong Bài Báo Fig. 6 + Điểm Tự Chạy 5 Seeds)")
+        if len(avail_gamma_ds) == len(DATASETS):
+            st.markdown("##### 📊 Đối Chiếu Đường Cong Độ Nhạy γ Toàn Diện Trên Cả 3 Bộ Dữ Liệu (Tự Chạy vs Bài Báo Fig. 6)")
+        else:
+            st.markdown("##### 📊 Quy Luật Điểm Tối Ưu γ* Trên Cả 3 Bộ Dữ Liệu (Đường Cong Bài Báo Fig. 6 + Kết Quả Tự Chạy)")
+
         fig_3g = make_subplots(
             rows=1, cols=3,
             subplot_titles=[PAPER_FIG6_GAMMA[ds]["title"] for ds in DATASETS],
             horizontal_spacing=0.07,
         )
+        added_curve_leg = False
+        added_star_leg = False
         for col_i, ds_name in enumerate(DATASETS, start=1):
             p_info = PAPER_FIG6_GAMMA[ds_name]
             gs = PAPER_FIG6_GAMMA["gammas"]
-            show_leg = col_i == 1
+            has_full = ds_name in gamma_by_ds
+            show_paper_leg = col_i == 1
+
             fig_3g.add_trace(go.Scatter(
                 x=gs, y=p_info["Recall@20"], mode="lines+markers", name="Paper Recall@20",
-                line=dict(color="#dc2626", width=2.2), marker=dict(size=6), legendgroup="pr", showlegend=show_leg,
+                line=dict(color="#fca5a5" if has_full else "#dc2626", width=2.0, dash="dash" if has_full else "solid"),
+                marker=dict(size=6, symbol="diamond" if has_full else "circle"),
+                legendgroup="pr", showlegend=show_paper_leg,
             ), row=1, col=col_i)
             fig_3g.add_trace(go.Scatter(
                 x=gs, y=p_info["NDCG@20"], mode="lines+markers", name="Paper NDCG@20",
-                line=dict(color="#2563eb", width=2.2), marker=dict(size=6), legendgroup="pn", showlegend=show_leg,
+                line=dict(color="#93c5fd" if has_full else "#2563eb", width=2.0, dash="dash" if has_full else "solid"),
+                marker=dict(size=6, symbol="diamond" if has_full else "circle"),
+                legendgroup="pn", showlegend=show_paper_leg,
             ), row=1, col=col_i)
 
-            brow = all_bench_df[(all_bench_df["dataset"] == ds_name) & (all_bench_df["method"] == "DirectAU")].iloc[0]
-            g_self = f"{float(brow['gamma']):g}"
-            r_self = float(brow["test_recall@20_all"])
-            n_self = float(brow["test_ndcg@20_all"])
-            fig_3g.add_trace(go.Scatter(
-                x=[g_self], y=[r_self], mode="markers+text", name="Tự chạy R@20 (5 seeds)",
-                marker=dict(size=15, symbol="star", color="#b91c1c", line=dict(color="white", width=1)),
-                text=[f"{r_self:.4f}"], textposition="top center", legendgroup="sr", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_3g.add_trace(go.Scatter(
-                x=[g_self], y=[n_self], mode="markers+text", name="Tự chạy N@20 (5 seeds)",
-                marker=dict(size=15, symbol="star", color="#1d4ed8", line=dict(color="white", width=1)),
-                text=[f"{n_self:.4f}"], textposition="bottom center", legendgroup="sn", showlegend=show_leg,
-            ), row=1, col=col_i)
+            y_max_panel = max(p_info["Recall@20"])
+            if has_full:
+                sub_g = gamma_by_ds[ds_name]
+                sub_gs = [f"{g:g}" for g in sub_g["gamma"]]
+                show_curve_leg = not added_curve_leg
+                added_curve_leg = True
+                fig_3g.add_trace(go.Scatter(
+                    x=sub_gs, y=sub_g["test_recall_at_20"], mode="lines+markers", name="Tự chạy R@20",
+                    line=dict(color="#dc2626", width=2.6), marker=dict(size=6),
+                    legendgroup="sr_curve", showlegend=show_curve_leg,
+                ), row=1, col=col_i)
+                fig_3g.add_trace(go.Scatter(
+                    x=sub_gs, y=sub_g["test_ndcg_at_20"], mode="lines+markers", name="Tự chạy N@20",
+                    line=dict(color="#2563eb", width=2.6), marker=dict(size=6),
+                    legendgroup="sn_curve", showlegend=show_curve_leg,
+                ), row=1, col=col_i)
+
+                opt_row = sub_g.loc[sub_g["valid_ndcg_at_20"].idxmax()]
+                g_opt_s = f"{opt_row['gamma']:g}"
+                r_opt = float(opt_row["test_recall_at_20"])
+                n_opt = float(opt_row["test_ndcg_at_20"])
+                fig_3g.add_trace(go.Scatter(
+                    x=[g_opt_s], y=[r_opt], mode="markers+text", name="Đỉnh γ* (Tự chạy)",
+                    marker=dict(size=14, symbol="star", color="#b91c1c", line=dict(color="white", width=1)),
+                    text=[f"{r_opt:.4f}"], textposition="top center",
+                    legendgroup="opt_star", showlegend=show_curve_leg,
+                ), row=1, col=col_i)
+                fig_3g.add_trace(go.Scatter(
+                    x=[g_opt_s], y=[n_opt], mode="markers+text", name="Đỉnh γ* N@20",
+                    marker=dict(size=14, symbol="star", color="#1d4ed8", line=dict(color="white", width=1)),
+                    text=[f"{n_opt:.4f}"], textposition="bottom center",
+                    legendgroup="opt_star_n", showlegend=False,
+                ), row=1, col=col_i)
+                y_max_panel = max(y_max_panel, float(sub_g["test_recall_at_20"].max()))
+            else:
+                brow = all_bench_df[(all_bench_df["dataset"] == ds_name) & (all_bench_df["method"] == "DirectAU")].iloc[0]
+                g_self = f"{float(brow['gamma']):g}"
+                r_self = float(brow["test_recall@20_all"])
+                n_self = float(brow["test_ndcg@20_all"])
+                show_star_leg = not added_star_leg
+                added_star_leg = True
+                fig_3g.add_trace(go.Scatter(
+                    x=[g_self], y=[r_self], mode="markers+text", name="Tự chạy R@20 (5 seeds)",
+                    marker=dict(size=15, symbol="star", color="#b91c1c", line=dict(color="white", width=1)),
+                    text=[f"{r_self:.4f}"], textposition="top center", legendgroup="sr", showlegend=show_star_leg,
+                ), row=1, col=col_i)
+                fig_3g.add_trace(go.Scatter(
+                    x=[g_self], y=[n_self], mode="markers+text", name="Tự chạy N@20 (5 seeds)",
+                    marker=dict(size=15, symbol="star", color="#1d4ed8", line=dict(color="white", width=1)),
+                    text=[f"{n_self:.4f}"], textposition="bottom center", legendgroup="sn", showlegend=show_star_leg,
+                ), row=1, col=col_i)
+                y_max_panel = max(y_max_panel, r_self)
+
             fig_3g.update_xaxes(title_text="γ", type="category", row=1, col=col_i)
-            fig_3g.update_yaxes(range=[0, max(p_info["Recall@20"]) * 1.18], row=1, col=col_i)
+            fig_3g.update_yaxes(range=[0, y_max_panel * 1.18], row=1, col=col_i)
 
         fig_3g.update_layout(
             template="plotly_white", height=360,
             legend=dict(orientation="h", yanchor="bottom", y=1.12, xanchor="center", x=0.5),
             margin=dict(l=40, r=20, t=80, b=40),
         )
-        st.plotly_chart(fig_3g, width="stretch", key="tab42_3datasets_gamma")
+        st.plotly_chart(fig_3g, width="stretch", key=f"tab42_3datasets_gamma_{'_'.join(avail_gamma_ds)}")
 
-        g_min_row = gamma_df.loc[gamma_df["gamma"] == 0.2].iloc[0]
-        g_max_row = gamma_df.loc[gamma_df["gamma"] == 10.0].iloc[0]
+        g_min_row = cur_gamma_df.iloc[0]
+        g_max_row = cur_gamma_df.iloc[-1]
+        opt_r20 = max(float(best_val_row["test_recall_at_20"]), 1e-12)
+        drop_min_pct = max(0.0, (1.0 - float(g_min_row["test_recall_at_20"]) / opt_r20) * 100.0)
+        drop_max_pct = max(0.0, (1.0 - float(g_max_row["test_recall_at_20"]) / opt_r20) * 100.0)
         c_exp1, c_exp2, c_exp3 = st.columns(3)
         with c_exp1:
             st.warning(
                 f"""
-**Khi γ quá nhỏ (`γ = 0.2`)**
+**Khi γ quá nhỏ (`γ = {g_min_row['gamma']:g}`)**
 - Lực đẩy đồng đều quá yếu (`l_uniform = {g_min_row['uniformity']:.4f}`), các vector bị hút gần nhau quá mức (`l_align = {g_min_row['alignment']:.4f}`).
-- Độ chính xác giảm còn `Recall@20 = {g_min_row['test_recall_at_20']:.4f}` (thấp hơn ~13% so với đỉnh).
+- Độ chính xác giảm còn `Recall@20 = {g_min_row['test_recall_at_20']:.4f}` (thấp hơn ~{drop_min_pct:.0f}% so với đỉnh).
 """
             )
         with c_exp2:
             st.success(
                 f"""
-**Điểm cân bằng vàng (`γ* = {best_val_row['gamma']:g}` trên Beauty)**
+**Điểm cân bằng vàng (`γ* = {best_val_row['gamma']:g}` trên {ds_gm})**
 - Được chọn nghiêm ngặt theo **Validation NDCG@20 = `{best_val_row['valid_ndcg_at_20']:.4f}`** (không nhìn tập Test).
 - Đạt đỉnh `Test Recall@20 = {best_val_row['test_recall_at_20']:.4f}` & `Test NDCG@20 = {best_val_row['test_ndcg_at_20']:.4f}` (`l_align = {best_val_row['alignment']:.4f}`, `l_uniform = {best_val_row['uniformity']:.4f}`), khớp sát bài báo.
 """
@@ -1474,9 +1443,9 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
         with c_exp3:
             st.error(
                 f"""
-**Khi γ quá lớn (`γ = 10.0`)**
+**Khi γ quá lớn (`γ = {g_max_row['gamma']:g}`)**
 - Lực đẩy đồng đều quá mạnh (`l_uniform = {g_max_row['uniformity']:.4f}`) làm **xé rời** cả những cặp User – Item có tương tác thật (`l_align` tăng lên `{g_max_row['alignment']:.4f}`).
-- `Test Recall@20` tụt mạnh còn `{g_max_row['test_recall_at_20']:.4f}` (giảm ~45% so với đỉnh!).
+- `Test Recall@20` tụt mạnh còn `{g_max_row['test_recall_at_20']:.4f}` (giảm ~{drop_max_pct:.0f}% so với đỉnh!).
 """
             )
 
@@ -1488,9 +1457,9 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
 """
         )
 
-        with st.expander("📋 Xem bảng số liệu chi tiết beauty_gamma_sensitivity.csv", expanded=False):
+        with st.expander(f"📋 Xem bảng số liệu chi tiết {ds_gm.lower()}_gamma_sensitivity.csv", expanded=False):
             st.dataframe(
-                gamma_df.style.highlight_max(subset=["valid_ndcg_at_20"], color="#bbf7d0").format({
+                cur_gamma_df.style.highlight_max(subset=["valid_ndcg_at_20"], color="#bbf7d0").format({
                     "gamma": "{:.1f}",
                     "valid_ndcg_at_20": "{:.4f}",
                     "test_recall_at_20": "{:.4f}",
@@ -1506,21 +1475,152 @@ elif menu == "4. 🧪 Ablation Study & Độ Nhạy Siêu Tham Số γ":
 
 
 # =====================================================================
-# MODULE 5: ĐỐI SÁNH TOÀN DIỆN & HIỆU QUẢ THỜI GIAN (CHỈ ĐỒ THỊ)
+# MODULE 5: ĐỐI SÁNH TOÀN DIỆN (BPRMF VS DIRECTAU: BÀI BÁO VS TỰ CHẠY)
 # =====================================================================
-elif menu == "5. 🏆 Đối Sánh Toàn Diện & Hiệu Quả Thời Gian":
-    st.title("🏆 Đối Sánh Toàn Diện: Thực Nghiệm Mới Nhất vs 9 Mô Hình SOTA")
+elif menu == "5. 🏆 Đối Sánh Toàn Diện: BPRMF vs DirectAU":
+    st.title("🏆 Đối Sánh Toàn Diện: BPRMF vs DirectAU (Bài Báo vs Tự Chạy)")
     data = load_csv_artifacts()
     all_bench = data["all_bench_results"]
 
     tab_r1, tab_r2, tab_r3 = st.tabs([
-        "1. 🥇 Thực Nghiệm Tự Chạy (Cả 3 Bộ Dữ Liệu — 5 Seeds)",
-        "2. 📊 Đối Sánh 9 Mô Hình SOTA (Table 2: Bài Báo vs Tự Chạy)",
-        "3. 🔗 LightGCN (Table 3) & Thời Gian Huấn Luyện Mới Nhất",
+        "1. ⚖️ Đối Chứng Bài Báo vs Thực Nghiệm (6 Độ Đo)",
+        "2. 📊 So Sánh BPRMF & DirectAU Theo Top-K",
+        "3. 📈 Mức Cải Thiện & Phân Bố Góc Cosine (S⁶³)",
     ])
 
     with tab_r1:
-        st.subheader("1. Hiệu Năng DirectAU vs BPRMF Trên Cả 3 Bộ Dữ Liệu (`all_datasets_benchmark_results.csv`)")
+        ds_key = st.radio(
+            "Chọn Bộ Dữ Liệu Đối Chứng:",
+            list(DATASETS),
+            index=0,
+            horizontal=True,
+            key="tab51_ds_radio",
+        )
+        st.subheader(f"⚖️ Đối Chứng Trên Tập {ds_key}: Bài Báo Gốc (`ref/DirectAU.pdf`) vs Thực Nghiệm Tự Demo")
+
+        p_df = PAPER_TABLE2[ds_key]
+        p_bpr = p_df["BPRMF"].tolist()
+        p_dau = p_df["DirectAU"].tolist()
+
+        d_bpr_row = all_bench[(all_bench["dataset"] == ds_key) & (all_bench["method"] == "BPR")].iloc[0]
+        d_dau_row = all_bench[(all_bench["dataset"] == ds_key) & (all_bench["method"] == "DirectAU")].iloc[0]
+        d_bpr = [float(d_bpr_row[METRIC_COL_MAP[m][0]]) for m in METRICS_6]
+        d_dau = [float(d_dau_row[METRIC_COL_MAP[m][0]]) for m in METRICS_6]
+
+        shared_ymax = max(max(p_bpr), max(p_dau), max(d_bpr), max(d_dau)) * 1.18
+
+        col_paper, col_demo = st.columns(2)
+        with col_paper:
+            st.markdown("#### 📄 Cột 1: Kết Quả Bài Báo Gốc")
+            pk1, pk2 = st.columns(2)
+            pk1.metric("BPRMF (Bài báo) — R@20 / N@20", f"{p_bpr[1]:.4f} / {p_bpr[4]:.4f}")
+            pk2.metric(
+                "DirectAU (Bài báo) — R@20 / N@20",
+                f"{p_dau[1]:.4f} / {p_dau[4]:.4f}",
+                delta=f"+{(p_dau[1]/p_bpr[1]-1)*100:.1f}% R@20",
+            )
+            fig_p_bar = go.Figure()
+            fig_p_bar.add_trace(go.Bar(
+                name="BPRMF (Bài báo)", x=list(METRICS_6), y=p_bpr,
+                marker_color="#f87171", text=[f"{v:.4f}" for v in p_bpr], textposition="outside",
+            ))
+            fig_p_bar.add_trace(go.Bar(
+                name="DirectAU (Bài báo)", x=list(METRICS_6), y=p_dau,
+                marker_color="#0ea5e9", text=[f"{v:.4f}" for v in p_dau], textposition="outside",
+            ))
+            fig_p_bar.update_layout(
+                barmode="group", template="plotly_white", height=380,
+                yaxis=dict(title="Điểm số (Test)", range=[0, shared_ymax]),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
+                margin=dict(l=45, r=15, t=55, b=35),
+            )
+            st.plotly_chart(fig_p_bar, width="stretch", key=f"tab51_paper_bar_{ds_key}")
+
+        with col_demo:
+            st.markdown("#### 💻 Cột 2: Thực Nghiệm Tự Demo")
+            dk1, dk2 = st.columns(2)
+            delta_bpr_r20 = d_bpr[1] - p_bpr[1]
+            delta_dau_r20 = d_dau[1] - p_dau[1]
+            dk1.metric(
+                "BPRMF (Tự chạy) — R@20 / N@20",
+                f"{d_bpr[1]:.4f} / {d_bpr[4]:.4f}",
+                delta=f"{delta_bpr_r20:+.4f} vs Bài báo",
+            )
+            dk2.metric(
+                "DirectAU (Tự chạy) — R@20 / N@20",
+                f"{d_dau[1]:.4f} / {d_dau[4]:.4f}",
+                delta=f"{delta_dau_r20:+.4f} ({(delta_dau_r20/p_dau[1])*100:+.2f}%) vs Bài báo",
+            )
+            fig_d_bar = go.Figure()
+            fig_d_bar.add_trace(go.Bar(
+                name="BPRMF (Tự chạy)", x=list(METRICS_6), y=d_bpr,
+                marker_color="#dc2626", text=[f"{v:.4f}" for v in d_bpr], textposition="outside",
+            ))
+            fig_d_bar.add_trace(go.Bar(
+                name="DirectAU (Tự chạy)", x=list(METRICS_6), y=d_dau,
+                marker_color="#2563eb", text=[f"{v:.4f}" for v in d_dau], textposition="outside",
+            ))
+            fig_d_bar.update_layout(
+                barmode="group", template="plotly_white", height=380,
+                yaxis=dict(title="Điểm số (Test)", range=[0, shared_ymax]),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
+                margin=dict(l=45, r=15, t=55, b=35),
+            )
+            st.plotly_chart(fig_d_bar, width="stretch", key=f"tab51_demo_bar_{ds_key}")
+
+        st.success(
+            f"""
+📌 **Nhận xét đối chứng trên {ds_key}:**
+- **DirectAU tự chạy** khớp sát bài báo (sai lệch `Recall@20` chỉ `{delta_dau_r20:+.4f}`, nằm gọn trong biến thiên 5 random seeds).
+- **BPRMF tự chạy** nhỉnh hơn nhẹ bài báo (`{delta_bpr_r20:+.4f}`) do dùng đồng nhất `weight_decay = 1e-6` và hàm `softplus` ổn định số học — càng khẳng định mức vượt trội của **DirectAU** là thực chất.
+"""
+        )
+
+    with tab_r2:
+        st.subheader("2. Đối Sánh Trực Tiếp BPRMF & DirectAU (Bài Báo vs Thực Nghiệm Tự Chạy)")
+        c_f1, c_f2 = st.columns([1.4, 1.2])
+        with c_f1:
+            ds_filter = st.radio("Chọn Tập Dữ Liệu:", list(DATASETS), horizontal=True, key="tab52_ds_radio")
+        with c_f2:
+            k_choice = st.radio("Chọn Ngưỡng Top-K:", ["Top-20", "Top-10", "Top-50"], horizontal=True, key="tab52_k_radio")
+
+        k_num = k_choice.split("-")[1]
+        rec_metric = f"Recall@{k_num}"
+        ndcg_metric = f"NDCG@{k_num}"
+
+        cur_t2 = PAPER_TABLE2[ds_filter]
+        b_self = all_bench[(all_bench["dataset"] == ds_filter) & (all_bench["method"] == "BPR")].iloc[0]
+        d_self = all_bench[(all_bench["dataset"] == ds_filter) & (all_bench["method"] == "DirectAU")].iloc[0]
+
+        models_x = ["BPRMF\n(Bài báo)", "BPRMF\n(Tự chạy)", "DirectAU\n(Bài báo)", "DirectAU\n(Tự chạy)"]
+        colors_4 = ["#f87171", "#dc2626", "#0ea5e9", "#2563eb"]
+
+        col_s1, col_s2 = st.columns(2)
+        for col_w, met_name in ((col_s1, rec_metric), (col_s2, ndcg_metric)):
+            val_col, _ = METRIC_COL_MAP[met_name]
+            paper_bpr = float(cur_t2.loc[cur_t2["Metric"] == met_name, "BPRMF"].iloc[0])
+            paper_dau = float(cur_t2.loc[cur_t2["Metric"] == met_name, "DirectAU"].iloc[0])
+            self_bpr_v = float(b_self[val_col])
+            self_dau_v = float(d_self[val_col])
+            y_vals = [paper_bpr, self_bpr_v, paper_dau, self_dau_v]
+
+            fig_sota = go.Figure()
+            fig_sota.add_trace(go.Bar(
+                x=models_x, y=y_vals,
+                marker_color=colors_4,
+                text=[f"{v:.4f}" for v in y_vals], textposition="outside",
+            ))
+            fig_sota.update_layout(
+                title=f"{ds_filter} — {met_name}: BPRMF vs DirectAU (Bài Báo & Tự Chạy)",
+                template="plotly_white", height=430,
+                yaxis=dict(title=met_name, range=[0, max(y_vals) * 1.22]),
+                xaxis=dict(tickangle=0),
+                margin=dict(l=45, r=15, t=60, b=45),
+            )
+            col_w.plotly_chart(fig_sota, width="stretch", key=f"tab52_{ds_filter}_{met_name}")
+
+    with tab_r3:
+        st.subheader("3. Mức Cải Thiện Tương Đối (%) & Phân Bố Góc Cosine Trên Mặt Cầu S⁶³")
         k_cols = st.columns(3)
         for col_w, ds_name in zip(k_cols, DATASETS):
             b_row = all_bench[(all_bench["dataset"] == ds_name) & (all_bench["method"] == "BPR")].iloc[0]
@@ -1532,41 +1632,6 @@ elif menu == "5. 🏆 Đối Sánh Toàn Diện & Hiệu Quả Thời Gian":
                 f"R@20: {d_row['test_recall@20_all']:.4f} | N@20: {d_row['test_ndcg@20_all']:.4f}",
                 delta=f"+{r20_gain:.1f}% Recall@20 | +{n20_gain:.1f}% NDCG@20 vs BPR",
             )
-
-        fig_3ds = make_subplots(
-            rows=1, cols=3,
-            subplot_titles=[f"{ds} (5 Seeds, Mean ± Std)" for ds in DATASETS],
-            horizontal_spacing=0.07,
-        )
-        for col_i, ds_name in enumerate(DATASETS, start=1):
-            b_row = all_bench[(all_bench["dataset"] == ds_name) & (all_bench["method"] == "BPR")].iloc[0]
-            d_row = all_bench[(all_bench["dataset"] == ds_name) & (all_bench["method"] == "DirectAU")].iloc[0]
-            b_vals = [float(b_row[METRIC_COL_MAP[m][0]]) for m in METRICS_6]
-            b_stds = [float(b_row[METRIC_COL_MAP[m][1]]) for m in METRICS_6]
-            d_vals = [float(d_row[METRIC_COL_MAP[m][0]]) for m in METRICS_6]
-            d_stds = [float(d_row[METRIC_COL_MAP[m][1]]) for m in METRICS_6]
-            show_leg = col_i == 1
-            fig_3ds.add_trace(go.Bar(
-                name="BPRMF (Tự chạy)", x=list(METRICS_6), y=b_vals,
-                error_y=dict(type="data", array=b_stds, visible=True),
-                marker_color="#dc2626", text=[f"{v:.3f}" for v in b_vals], textposition="outside",
-                legendgroup="bpr", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_3ds.add_trace(go.Bar(
-                name="DirectAU (Tự chạy)", x=list(METRICS_6), y=d_vals,
-                error_y=dict(type="data", array=d_stds, visible=True),
-                marker_color="#2563eb", text=[f"{v:.3f}" for v in d_vals], textposition="outside",
-                legendgroup="dau", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_3ds.update_yaxes(range=[0, max(d_vals) * 1.24], row=1, col=col_i)
-            fig_3ds.update_xaxes(tickangle=-25, row=1, col=col_i)
-
-        fig_3ds.update_layout(
-            barmode="group", template="plotly_white", height=430,
-            legend=dict(orientation="h", yanchor="bottom", y=1.10, xanchor="center", x=0.5),
-            margin=dict(l=40, r=20, t=85, b=50),
-        )
-        st.plotly_chart(fig_3ds, width="stretch", key="tab51_all3_6metrics")
 
         col_g1, col_g2 = st.columns(2)
         with col_g1:
@@ -1591,14 +1656,14 @@ elif menu == "5. 🏆 Đối Sánh Toàn Diện & Hiệu Quả Thời Gian":
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
                 margin=dict(l=45, r=20, t=80, b=40),
             )
-            st.plotly_chart(fig_imp, width="stretch", key="tab51_relative_gain")
+            st.plotly_chart(fig_imp, width="stretch", key="tab53_relative_gain")
 
         with col_g2:
             ds_geom_choice = st.radio(
                 "Xem phân bố góc Cosine trên S⁶³ của tập:",
                 list(DATASETS),
                 horizontal=True,
-                key="tab51_geom_radio",
+                key="tab53_geom_radio",
             )
             g_data = compute_embedding_geometry(ds_geom_choice)
             centers = g_data["centers"]
@@ -1629,188 +1694,7 @@ elif menu == "5. 🏆 Đối Sánh Toàn Diện & Hiệu Quả Thời Gian":
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, font=dict(size=10)),
                 margin=dict(l=45, r=20, t=75, b=40),
             )
-            st.plotly_chart(fig_cos, width="stretch", key=f"tab51_cosine_{ds_geom_choice}")
-
-    with tab_r2:
-        st.subheader("2. Đối Sánh Trực Tiếp 9 Mô Hình SOTA (Table 2: Bài Báo + Kết Quả Tự Chạy)")
-        c_f1, c_f2 = st.columns([1.4, 1.2])
-        with c_f1:
-            ds_filter = st.radio("Chọn Tập Dữ Liệu:", list(DATASETS), horizontal=True, key="tab52_ds_radio")
-        with c_f2:
-            k_choice = st.radio("Chọn Ngưỡng Top-K:", ["Top-20", "Top-10", "Top-50"], horizontal=True, key="tab52_k_radio")
-
-        k_num = k_choice.split("-")[1]
-        rec_metric = f"Recall@{k_num}"
-        ndcg_metric = f"NDCG@{k_num}"
-
-        cur_t2 = PAPER_TABLE2[ds_filter]
-        paper_baselines = ["BPRMF", "BPR-DS", "ENMF", "RecVAE", "LGCN", "DGCF", "BUIR", "CLRec"]
-
-        b_self = all_bench[(all_bench["dataset"] == ds_filter) & (all_bench["method"] == "BPR")].iloc[0]
-        d_self = all_bench[(all_bench["dataset"] == ds_filter) & (all_bench["method"] == "DirectAU")].iloc[0]
-
-        models_x = paper_baselines + ["BPRMF\n(Tự chạy)", "DirectAU\n(Bài báo)", "DirectAU\n(Tự chạy)"]
-        colors_11 = ["#94a3b8"] * 8 + ["#f59e0b", "#0ea5e9", "#2563eb"]
-
-        col_s1, col_s2 = st.columns(2)
-        for col_w, met_name in ((col_s1, rec_metric), (col_s2, ndcg_metric)):
-            val_col, std_col = METRIC_COL_MAP[met_name]
-            paper_vals = [float(cur_t2.loc[cur_t2["Metric"] == met_name, m].iloc[0]) for m in paper_baselines]
-            paper_dau = float(cur_t2.loc[cur_t2["Metric"] == met_name, "DirectAU"].iloc[0])
-            self_bpr_v = float(b_self[val_col])
-            self_dau_v = float(d_self[val_col])
-            y_vals = paper_vals + [self_bpr_v, paper_dau, self_dau_v]
-            y_errs = [0.0] * 8 + [float(b_self[std_col]), 0.0, float(d_self[std_col])]
-
-            fig_sota = go.Figure()
-            fig_sota.add_trace(go.Bar(
-                x=models_x, y=y_vals,
-                error_y=dict(type="data", array=y_errs, visible=True),
-                marker_color=colors_11,
-                text=[f"{v:.4f}" for v in y_vals], textposition="outside",
-            ))
-            fig_sota.update_layout(
-                title=f"{ds_filter} — {met_name}: 8 Baselines vs DirectAU (Bài Báo & Tự Chạy)",
-                template="plotly_white", height=430,
-                yaxis=dict(title=met_name, range=[0, max(y_vals) * 1.22]),
-                xaxis=dict(tickangle=-25),
-                margin=dict(l=45, r=15, t=60, b=65),
-            )
-            col_w.plotly_chart(fig_sota, width="stretch", key=f"tab52_{ds_filter}_{met_name}")
-
-        # Biểu đồ tổng hợp 3 bộ dữ liệu: Best Baseline vs DirectAU (Bài báo) vs DirectAU (Tự chạy)
-        st.markdown("##### 🌍 Tổng Hợp Trên Cả 3 Tập Dữ Liệu: Best Baseline vs DirectAU (Bài Báo) vs DirectAU (Tự Chạy)")
-        fig_sum3 = make_subplots(rows=1, cols=2, subplot_titles=("Recall@20 Trên 3 Tập", "NDCG@20 Trên 3 Tập"))
-        for col_i, met_name in enumerate(("Recall@20", "NDCG@20"), start=1):
-            val_col, _ = METRIC_COL_MAP[met_name]
-            best_base_vals = [
-                float(PAPER_TABLE2[ds].loc[PAPER_TABLE2[ds]["Metric"] == met_name, paper_baselines].max(axis=1).iloc[0])
-                for ds in DATASETS
-            ]
-            p_dau_vals = [
-                float(PAPER_TABLE2[ds].loc[PAPER_TABLE2[ds]["Metric"] == met_name, "DirectAU"].iloc[0])
-                for ds in DATASETS
-            ]
-            s_dau_vals = [
-                float(all_bench[(all_bench["dataset"] == ds) & (all_bench["method"] == "DirectAU")].iloc[0][val_col])
-                for ds in DATASETS
-            ]
-            show_leg = col_i == 1
-            fig_sum3.add_trace(go.Bar(
-                name="Best Baseline (Bài báo)", x=list(DATASETS), y=best_base_vals,
-                marker_color="#94a3b8", text=[f"{v:.4f}" for v in best_base_vals], textposition="outside",
-                legendgroup="bb", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_sum3.add_trace(go.Bar(
-                name="DirectAU (Bài báo)", x=list(DATASETS), y=p_dau_vals,
-                marker_color="#0ea5e9", text=[f"{v:.4f}" for v in p_dau_vals], textposition="outside",
-                legendgroup="pd", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_sum3.add_trace(go.Bar(
-                name="DirectAU (Tự chạy - 5 seeds)", x=list(DATASETS), y=s_dau_vals,
-                marker_color="#2563eb", text=[f"{v:.4f}" for v in s_dau_vals], textposition="outside",
-                legendgroup="sd", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_sum3.update_yaxes(range=[0, max(p_dau_vals + s_dau_vals) * 1.22], row=1, col=col_i)
-
-        fig_sum3.update_layout(
-            barmode="group", template="plotly_white", height=360,
-            legend=dict(orientation="h", yanchor="bottom", y=1.12, xanchor="center", x=0.5),
-            margin=dict(l=45, r=20, t=80, b=35),
-        )
-        st.plotly_chart(fig_sum3, width="stretch", key="tab52_3ds_summary")
-
-    with tab_r3:
-        st.subheader("3. Tích Hợp LightGCN (Table 3) & Hiệu Quả Thời Gian Huấn Luyện Mới Nhất")
-
-        t3_metric = st.radio("Chọn độ đo cho Table 3 (MF & LightGCN):", ["Recall@20", "NDCG@20"], horizontal=True, key="tab53_t3_metric")
-        m_idx = 0 if t3_metric == "Recall@20" else 1
-        val_col, _ = METRIC_COL_MAP[t3_metric]
-
-        fig_t3 = make_subplots(rows=1, cols=2, subplot_titles=(f"Beauty — {t3_metric}", f"Gowalla — {t3_metric}"))
-        encoders = ["MF (Tự chạy)", "MF (Bài báo)", "LGCN-1 (Bài báo)", "LGCN-2 (Bài báo)"]
-        for col_i, ds_name in enumerate(("Beauty", "Gowalla"), start=1):
-            b_self_v = float(all_bench[(all_bench["dataset"] == ds_name) & (all_bench["method"] == "BPR")].iloc[0][val_col])
-            d_self_v = float(all_bench[(all_bench["dataset"] == ds_name) & (all_bench["method"] == "DirectAU")].iloc[0][val_col])
-            bpr_t3 = [b_self_v] + [PAPER_TABLE3[enc]["BPR"][ds_name][m_idx] for enc in encoders[1:]]
-            dau_t3 = [d_self_v] + [PAPER_TABLE3[enc]["DirectAU"][ds_name][m_idx] for enc in encoders[1:]]
-            gains_t3 = [(d / b - 1.0) * 100.0 for b, d in zip(bpr_t3, dau_t3)]
-
-            show_leg = col_i == 1
-            fig_t3.add_trace(go.Bar(
-                name="BPR Loss", x=encoders, y=bpr_t3, marker_color="#94a3b8",
-                text=[f"{v:.4f}" for v in bpr_t3], textposition="outside",
-                legendgroup="t3_bpr", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_t3.add_trace(go.Bar(
-                name="+ DirectAU Loss", x=encoders, y=dau_t3, marker_color="#2563eb",
-                text=[f"{v:.4f}<br>(+{g:.1f}%)" for v, g in zip(dau_t3, gains_t3)], textposition="outside",
-                legendgroup="t3_dau", showlegend=show_leg,
-            ), row=1, col=col_i)
-            fig_t3.update_yaxes(range=[0, max(dau_t3) * 1.28], row=1, col=col_i)
-
-        fig_t3.update_layout(
-            barmode="group", template="plotly_white", height=400,
-            legend=dict(orientation="h", yanchor="bottom", y=1.12, xanchor="center", x=0.5),
-            margin=dict(l=45, r=20, t=80, b=40),
-        )
-        st.plotly_chart(fig_t3, width="stretch", key=f"tab53_table3_{t3_metric}")
-
-        st.markdown("---")
-        timing_df = compute_timing_summary(data["histories"], all_bench)
-        col_tm1, col_tm2 = st.columns(2)
-
-        with col_tm1:
-            bpr_tm = timing_df[timing_df["method"] == "BPRMF"]
-            dau_tm = timing_df[timing_df["method"] == "DirectAU"]
-            fig_tm_self = go.Figure()
-            fig_tm_self.add_trace(go.Bar(
-                name="BPRMF (Tự chạy)", x=bpr_tm["dataset"], y=bpr_tm["conv_minutes"],
-                marker_color="#dc2626",
-                text=[f"{r['conv_minutes']:.1f}p<br>({r['total_sec_per_ep']:.2f}s/ep × {r['avg_best_epoch']:.0f}ep)" for _, r in bpr_tm.iterrows()],
-                textposition="outside",
-            ))
-            fig_tm_self.add_trace(go.Bar(
-                name="DirectAU (Tự chạy)", x=dau_tm["dataset"], y=dau_tm["conv_minutes"],
-                marker_color="#10b981",
-                text=[f"{r['conv_minutes']:.1f}p<br>({r['total_sec_per_ep']:.2f}s/ep × {r['avg_best_epoch']:.0f}ep)" for _, r in dau_tm.iterrows()],
-                textposition="outside",
-            ))
-            max_tm_y = float(timing_df["conv_minutes"].max()) * 1.32
-            fig_tm_self.update_layout(
-                barmode="group",
-                title="Thời Gian Hội Tụ Thực Tế Mới Nhất (RTX 3050 6GB + CUDA Graph)",
-                template="plotly_white", height=410,
-                yaxis=dict(title="Thời gian đến Best Epoch (Phút)", range=[0, max_tm_y]),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
-                margin=dict(l=45, r=20, t=75, b=40),
-            )
-            st.plotly_chart(fig_tm_self, width="stretch", key="tab53_timing_self")
-
-        with col_tm2:
-            fig_tm_p = go.Figure()
-            t4_colors = ["#64748b", "#10b981", "#f59e0b", "#dc2626"]
-            fig_tm_p.add_trace(go.Bar(
-                y=PAPER_TABLE4["Method"], x=PAPER_TABLE4["total_min"], orientation="h",
-                marker_color=t4_colors, text=PAPER_TABLE4["label"], textposition="outside",
-            ))
-            fig_tm_p.update_layout(
-                title="Đối Chiếu Table 4 Bài Báo (Yelp2018, GTX 1080 Ti, Batch=256)",
-                template="plotly_white", height=410,
-                xaxis=dict(title="Tổng thời gian huấn luyện (Phút)", range=[0, 580]),
-                yaxis=dict(autorange="reversed"),
-                margin=dict(l=90, r=20, t=65, b=40),
-            )
-            fig_tm_p.add_annotation(
-                x=220, y="DirectAU (MF)", text="DirectAU nhanh gấp ~13× LGCN!",
-                showarrow=False, bgcolor="#ecfdf5", bordercolor="#10b981", borderwidth=1, font=dict(color="#065f46", size=12),
-            )
-            st.plotly_chart(fig_tm_p, width="stretch", key="tab53_timing_paper")
-
-        st.caption(
-            "⏱️ **Cập nhật thực nghiệm mới nhất:** Toàn bộ 30 lượt chạy (3 bộ dữ liệu × 5 seeds × 2 mô hình) trên **RTX 3050 6GB** hoàn tất trong **2 giờ 33 phút 53 giây**. "
-            "Trên bộ lớn nhất **Yelp2018**, DirectAU hội tụ trung bình ở epoch **95** (~**6.6 phút**, `4.20s/ep`), thậm chí **nhanh hơn cả BPRMF** (~**6.8 phút**, epoch 105)!"
-        )
+            st.plotly_chart(fig_cos, width="stretch", key=f"tab53_cosine_{ds_geom_choice}")
 
 
 # =====================================================================
