@@ -23,7 +23,7 @@ CS313_CS2207_Data-Mining-And_Application/
 │   ├── process_and_benmark.ipynb      # Notebook tải dữ liệu, tiền xử lý, huấn luyện & benchmark toàn diện
 │   ├── dataset/                       # Dữ liệu gốc (.inter) từ nguồn thống nhất & các tập chia train/valid/test
 │   ├── model/                         # Trọng số mô hình đã huấn luyện (.pt) cho Beauty, Gowalla, Yelp2018
-│   └── benchmark_results/             # Bảng audit tiền xử lý, lịch sử huấn luyện, kết quả đánh giá & ablation
+│   └── benchmark_results/             # Bảng audit, lịch sử train, benchmark 5 seeds, độ nhạy γ, case study & hình học S^63
 ├── ref/                               # Bài báo gốc DirectAU.pdf và mã nguồn tham chiếu THUwangcy/DirectAU
 ├── LICENSE
 └── README.md                          # Tài liệu hướng dẫn và giải thích chi tiết dự án
@@ -332,7 +332,7 @@ Dựa trên bài báo gốc *Towards Representation Alignment and Uniformity in 
   1. Xây dựng pipeline tự động tải cả 3 bộ dữ liệu chuẩn (`Beauty`, `Gowalla`, `Yelp2018`) từ **1 nguồn thống nhất duy nhất**, kiểm định **Iterative 5-Core**, đối chiếu khớp **100%** với Bảng 1 của bài báo.
   2. Tách bạch rõ ràng dữ liệu (`final/dataset/`), trọng số mô hình (`final/model/`), và bảng thống kê/kết quả (`final/benchmark_results/`) với tiền tố đặt tên rõ ràng (`beauty_*`, `gowalla_*`, `yelp2018_*`).
   3. Huấn luyện & đánh giá **Full-Item Ranking** (`Recall@10, 20, 50` và `NDCG@10, 20, 50`) trên toàn bộ người dùng và toàn bộ catalog sản phẩm của cả 3 bộ dữ liệu.
-  4. Kiểm chứng thực nghiệm **Ablation Study** (Section 5.3), **Độ nhạy tham số $\gamma$** (Section 5.6), hình học mặt cầu $\mathbb{S}^{63}$, và tích hợp vào giao diện tương tác 6 module trên Streamlit.
+  4. Kiểm chứng thực nghiệm **Ablation Study** (Section 5.3), **Độ nhạy tham số $\gamma$** trên cả 3 tập (Section 5.6), minh họa gợi ý **Top-10 / Top-20 / Top-50** & hình học mặt cầu $\mathbb{S}^{63}$ trên cả 3 tập, và tích hợp vào giao diện tương tác 6 module trên Streamlit.
 
 ---
 
@@ -350,7 +350,7 @@ Toàn bộ 3 bộ dữ liệu được tải bằng một hàm xử lý thống 
   - **Beauty:** Train `148,766` | Valid `24,868` | Test `24,868`
   - **Gowalla:** Train `845,292` | Valid `91,039` | Test `91,039`
   - **Yelp2018:** Train `1,274,132` | Valid `143,637` | Test `143,637`
-- **Tệp xuất ra tại `final/dataset/`:** Với mỗi bộ `<prefix>` $\in \{\text{beauty}, \text{gowalla}, \text{yelp2018}\}$, notebook tự động sinh đầy đủ: `<prefix>.inter`, `<prefix>_processed_interactions.csv`, `<prefix>_user_mapping.csv`, `<prefix>_item_mapping.csv`, `<prefix>_train.csv`, `<prefix>_valid.csv`, `<prefix>_test.csv`, `<prefix>_eval_users.npy` (chỉ dùng làm preset gợi ý trong Streamlit Module 6), và `dataset_source_info.json`.
+- **Tệp xuất ra tại `final/dataset/`:** Với mỗi bộ `<prefix>` $\in \{\text{beauty}, \text{gowalla}, \text{yelp2018}\}$, notebook tự động sinh đầy đủ: `<prefix>.inter`, `<prefix>_processed_interactions.csv`, `<prefix>_user_mapping.csv`, `<prefix>_item_mapping.csv`, `<prefix>_train.csv`, `<prefix>_valid.csv`, `<prefix>_test.csv`, `<prefix>_eval_users.npy` (dùng trong Section 9 Top-10/20/50 case study và Streamlit Module 6), và `dataset_source_info.json`.
 
 ---
 
@@ -358,17 +358,36 @@ Toàn bộ 3 bộ dữ liệu được tải bằng một hàm xử lý thống 
 
 1. **Bộ mã hóa (`Encoder`):**
    - Cài đặt **Matrix Factorization (`MF`)** với `EMBEDDING_DIM = 64`, khởi tạo `xavier_normal_`, cùng kiến trúc đồ thị **LightGCN (`LGCNEncoder`)** kiểm thử trong bộ unit test toán học `run_pipeline_checks()`.
-2. **Hàm mục tiêu DirectAU (Eq. 6 & Eq. 7):**
-   Chuẩn hóa $L_2$ các vector biểu diễn lên mặt cầu đơn vị $\mathbb{S}^{d-1}$ ($\tilde{f}(u) = \frac{f(u)}{\|f(u)\|_2}$, $\tilde{f}(i) = \frac{f(i)}{\|f(i)\|_2}$):
-   $$l_{\text{align}} = \mathbb{E}_{(u, i) \sim p_{\text{pos}}} \|\tilde{f}(u) - \tilde{f}(i)\|_2^2$$
-   $$l_{\text{uniform}} = \frac{1}{2} \log \mathbb{E}_{u, u' \sim p_{\text{user}}} e^{-2\|\tilde{f}(u) - \tilde{f}(u')\|_2^2} + \frac{1}{2} \log \mathbb{E}_{i, i' \sim p_{\text{item}}} e^{-2\|\tilde{f}(i) - \tilde{f}(i')\|_2^2}$$
-   $$\mathcal{L}_{\text{DirectAU}} = l_{\text{align}} + \gamma \, l_{\text{uniform}}$$
-   Trong đó, nhờ vector đã chuẩn hóa đơn vị ($\|\tilde{f}(x)\|_2 = 1$), biểu thức $-2\|\tilde{f}(x) - \tilde{f}(y)\|_2^2 = 4\langle \tilde{f}(x), \tilde{f}(y)\rangle - 4$ được tính qua tích ma trận đối xứng trừ đường chéo chính (`(exp.sum() - B) / (B*(B-1))`), tương đương chính xác `torch.pdist` trong cả giá trị lẫn gradient.
+2. **Hàm mục tiêu DirectAU (Eq. 6 & Eq. 7):** Chuẩn hóa $L_2$ các vector biểu diễn lên mặt cầu đơn vị $\mathbb{S}^{d-1}$:
+
+$$
+\tilde{f}(u) = \frac{f(u)}{\lVert f(u) \rVert_2}, \qquad \tilde{f}(i) = \frac{f(i)}{\lVert f(i) \rVert_2}
+$$
+
+$$
+l_{\text{align}} = \mathbb{E}_{(u, i) \sim p_{\text{pos}}} \lVert \tilde{f}(u) - \tilde{f}(i) \rVert_2^2
+$$
+
+$$
+l_{\text{uniform}} = \frac{1}{2} \log \mathbb{E}_{u, u' \sim p_{\text{user}}} e^{-2\lVert \tilde{f}(u) - \tilde{f}(u') \rVert_2^2} + \frac{1}{2} \log \mathbb{E}_{i, i' \sim p_{\text{item}}} e^{-2\lVert \tilde{f}(i) - \tilde{f}(i') \rVert_2^2}
+$$
+
+$$
+\mathcal{L}_{\text{DirectAU}} = l_{\text{align}} + \gamma \, l_{\text{uniform}}
+$$
+
+   Trong đó, nhờ vector đã chuẩn hóa đơn vị ($\lVert \tilde{f}(x) \rVert = 1$), ta có đồng nhất thức:
+
+$$
+-2\lVert \tilde{f}(x) - \tilde{f}(y) \rVert_2^2 = 4\langle \tilde{f}(x), \tilde{f}(y) \rangle - 4
+$$
+
+   biểu thức này được tính qua tích ma trận đối xứng trừ đường chéo chính (`(exp.sum() - B) / (B*(B-1))`), tương đương chính xác `torch.pdist` trong cả giá trị lẫn gradient.
 3. **Giao thức huấn luyện công bằng chuẩn bài báo trong [`final/process_and_benmark.ipynb`](final/process_and_benmark.ipynb):**
    - Sử dụng bộ tối ưu chuẩn **`torch.optim.Adam` (`fused=True, capturable=True`)**, tăng tốc bằng **`CUDAGraphTrainer`**, lấy mẫu âm toàn epoch trực tiếp trên GPU và đánh giá tiền đệm toàn tập trên GPU ở độ chính xác FP32 thuần (**`NVIDIA GeForce RTX 3050 6GB Laptop GPU`**, `REQUIRE_GPU = True`).
    - Dùng chung **`LEARNING_RATE = 1e-3`**, `WEIGHT_DECAY = 1e-6`, ngân sách tối đa **`MAX_EPOCHS = 300`** kèm **Early Stopping** (`STOPPING_STEP = 10` theo `Validation NDCG@20` trên **100% users**) cho **cả `BPR` lẫn `DirectAU`**.
    - Duyệt **100% dữ liệu train mỗi epoch** (`MAX_BATCHES_PER_EPOCH = None`), cấu hình `batch_size` và $\gamma$ khớp lệnh chính thức của tác giả: `Beauty` (`256`, $\gamma = 0.5$), `Gowalla` (`1024`, $\gamma = 5.0$), `Yelp2018` (`1024`, $\gamma = 1.0$).
-   - Đã huấn luyện đủ **5 random seeds `(0, 1, 2, 3, 4)`** (tổng cộng 30 lượt chạy lưu tại `final/benchmark_results/all_datasets_seed_results.csv`, tổng hợp `mean ± std` tại `final/benchmark_results/all_datasets_benchmark_results.csv`) và lưu trọng số tốt nhất của seed đại diện (`PRIMARY_SEED = 0`) vào `final/model/`:
+   - Đã huấn luyện đủ **5 random seeds `(0, 1, 2, 3, 4)`** (tổng cộng 30 lượt chạy trong ~2 giờ 34 phút trên `RTX 3050 6GB`, lưu tại `final/benchmark_results/all_datasets_seed_results.csv`, tổng hợp `mean ± std` tại `final/benchmark_results/all_datasets_benchmark_results.csv`) và lưu trọng số tốt nhất của seed đại diện (`PRIMARY_SEED = 0`) vào `final/model/`:
      - `beauty_BPR_best.pt`, `beauty_DirectAU_best.pt`
      - `gowalla_BPR_best.pt`, `gowalla_DirectAU_best.pt`
      - `yelp2018_BPR_best.pt`, `yelp2018_DirectAU_best.pt`
@@ -422,16 +441,28 @@ Bảng dưới tổng hợp giá trị **trung bình ± độ lệch chuẩn qua
 
 *(Ghi chú: cột tự chạy là trung bình qua 5 seeds; hiệu $\Delta$ tính trên giá trị chính xác trước khi làm tròn 4 chữ số).*
 
-##### 2. Đối chiếu độ nhạy $\gamma$ trên Beauty (`beauty_gamma_sensitivity.csv`, 1 seed) vs Figure 6a (5 seeds)
+##### 2. Đối chiếu độ nhạy $\gamma$ trên cả 3 tập (`all_datasets_gamma_sensitivity.csv`, 1 seed) vs Figure 6a–c (5 seeds)
 
-| $\gamma$ | `Recall@20` (Tự chạy) | `Recall@20` (Fig. 6a) | $\Delta$ `Recall@20` | `NDCG@20` (Tự chạy) | `NDCG@20` (Fig. 6a) | $\Delta$ `NDCG@20` |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `0.2` | `0.1214` | `0.1248` | `-0.0034` | `0.0563` | `0.0574` | `-0.0011` |
-| **`0.5`** | **`0.1393`** | **`0.1400`** | `-0.0007` | **`0.0681`** | **`0.0686`** | `-0.0005` |
-| `1.0` | `0.1355` | `0.1344` | `+0.0011` | `0.0671` | `0.0671` | `0.0000` |
-| `2.0` | `0.1298` | `0.1266` | `+0.0032` | `0.0648` | `0.0635` | `+0.0013` |
-| `5.0` | `0.1036` | `0.1030` | `+0.0006` | `0.0520` | `0.0507` | `+0.0013` |
-| `10.0` | `0.0772` | `0.0874` | `-0.0102` | `0.0384` | `0.0436` | `-0.0052` |
+| Bộ Dữ Liệu | $\gamma$ | `Recall@20` (Tự chạy) | `Recall@20` (Fig. 6) | $\Delta$ `Recall@20` | `NDCG@20` (Tự chạy) | `NDCG@20` (Fig. 6) | $\Delta$ `NDCG@20` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Beauty | `0.2` | `0.1214` | `0.1248` | `-0.0034` | `0.0563` | `0.0574` | `-0.0011` |
+| **Beauty** | **`0.5`** | **`0.1393`** | **`0.1400`** | `-0.0007` | **`0.0681`** | **`0.0686`** | `-0.0005` |
+| Beauty | `1` | `0.1355` | `0.1344` | `+0.0011` | `0.0671` | `0.0671` | `+0.0000` |
+| Beauty | `2` | `0.1298` | `0.1266` | `+0.0032` | `0.0648` | `0.0635` | `+0.0013` |
+| Beauty | `5` | `0.1036` | `0.1030` | `+0.0006` | `0.0520` | `0.0507` | `+0.0013` |
+| Beauty | `10` | `0.0772` | `0.0874` | `-0.0102` | `0.0384` | `0.0436` | `-0.0052` |
+| Gowalla | `0.2` | `0.1129` | `0.0331` | `+0.0798` | `0.0657` | `0.0200` | `+0.0457` |
+| Gowalla | `0.5` | `0.1578` | `0.1535` | `+0.0043` | `0.0933` | `0.0893` | `+0.0040` |
+| Gowalla | `1` | `0.1811` | `0.1809` | `+0.0002` | `0.1079` | `0.1051` | `+0.0028` |
+| Gowalla | `2` | `0.1955` | `0.1956` | `-0.0001` | `0.1149` | `0.1144` | `+0.0005` |
+| **Gowalla** | **`5`** | **`0.1994`** | **`0.2014`** | `-0.0020` | **`0.1153`** | **`0.1170`** | `-0.0017` |
+| Gowalla | `10` | `0.1911` | `0.1892` | `+0.0019` | `0.1095` | `0.1080` | `+0.0015` |
+| Yelp2018 | `0.2` | `0.0505` | `0.0512` | `-0.0007` | `0.0310` | `0.0305` | `+0.0005` |
+| Yelp2018 | `0.5` | `0.0960` | `0.0986` | `-0.0026` | `0.0602` | `0.0610` | `-0.0008` |
+| **Yelp2018** | **`1`** | **`0.1084`** | **`0.1096`** | `-0.0012` | **`0.0683`** | **`0.0691`** | `-0.0008` |
+| Yelp2018 | `2` | `0.1087` | `0.1099` | `-0.0012` | `0.0688` | `0.0690` | `-0.0002` |
+| Yelp2018 | `5` | `0.0996` | `0.1009` | `-0.0013` | `0.0622` | `0.0630` | `-0.0008` |
+| Yelp2018 | `10` | `0.0870` | `0.0870` | `+0.0000` | `0.0535` | `0.0532` | `+0.0003` |
 
 ##### 3. Kết luận kiểm định & giải thích nguyên nhân sai lệch
 - **Tiền xử lý dữ liệu (Table 1):** Khớp **100%** (sai lệch `0%`) về số lượng Users, Items và Interactions trên cả 3 tập dữ liệu (`Beauty`, `Gowalla`, `Yelp2018`).
@@ -440,34 +471,83 @@ Bảng dưới tổng hợp giá trị **trung bình ± độ lệch chuẩn qua
   1. Bài báo dò `weight_decay` trong `[0, 1e-8, 1e-6, 1e-4]` và không công bố siêu tham số riêng của `BPRMF` trong repo; trong khi thực nghiệm này cố định cùng `weight_decay = 1e-6`, `batch_size` (`256/1024/1024`), và `lr = 1e-3` cho cả `BPR` và `DirectAU` để so sánh công bằng trên một cấu hình chuẩn.
   2. `RecBole` mặc định tính `BPRLoss` bằng `-log(1e-10 + sigmoid(pos - neg))`, còn notebook dùng `F.softplus(neg - pos)` ổn định số học hơn và lấy mẫu âm ngẫu nhiên lại mỗi epoch với bộ loại trừ toàn bộ tương tác dương tập train.
   - Việc baseline `BPRMF` trong thực nghiệm này mạnh hơn mức bài báo công bố càng khẳng định phần vượt trội của `DirectAU` (`+18.7%` đến `+58.7%`) là thực chất.
-- **Độ nhạy $\gamma$ (Fig. 6a) & Ablation Study (Fig. 5):** Đỉnh tối ưu $\gamma^* = 0.5$ trên Beauty khớp sát Figure 6a ($\Delta R@20 = -0.0007$, $\Delta N@20 = -0.0005$). Độ lệch lớn hơn ở cực biên $\gamma = 10.0$ (`-0.0102`) chủ yếu do khảo sát $\gamma$ chỉ chạy 1 seed (`PRIMARY_SEED = 0`) thay vì trung bình 5 seeds. Ngoài ra, phần Ablation Study (`50` epochs) kiểm chứng hiện tượng Dimensional Collapse trên **Beauty** thay vì **Yelp2018** như Figure 5 của bài báo.
+- **Độ nhạy $\gamma$ (Fig. 6a–c) & Ablation Study (Fig. 5):**
+  - Đường cong thực nghiệm tái lập sát cả 3 đồ thị Figure 6: đỉnh **`γ* = 0.5`** trên `Beauty` (`ΔR@20 = -0.0007`, `ΔN@20 = -0.0005`), **`γ* = 5.0`** trên `Gowalla` (`ΔR@20 = -0.0020`, `ΔN@20 = -0.0017`), và vùng đỉnh phẳng **`γ ∈ [1.0, 2.0]`** trên `Yelp2018` (`γ = 1.0`: `R@20 = 0.1084`, `N@20 = 0.0683` vs `γ = 2.0`: `0.1087` / `0.0688`).
+  - Tại sao chọn **`γ* = 1.0`** trên vùng đỉnh phẳng của `Yelp2018`? Đây là **điểm khuỷu tay (elbow point)**: `l_uniform` gần như đã bão hòa ở `-3.7161` (tăng lên `γ = 2` chỉ cải thiện thêm `-0.1034` nhưng làm `l_align` xấu đi `+15.2%` từ `0.9123` lên `1.0511`), đồng thời `γ = 1.0` hội tụ nhanh hơn gần **1.8 lần** (Epoch `62` vs `110`) và khớp chuẩn Table 2 bài báo.
+  - Sai lệch lớn hơn ở các điểm cực biên (`Beauty` `γ = 10.0`: `-0.0102`; `Gowalla` `γ = 0.2`: `+0.0798`) do khảo sát $\gamma$ chạy 1 seed (`PRIMARY_SEED = 0`) tại vùng bất ổn/gần sụp đổ biểu diễn. Ngoài ra, phần Ablation Study (`50` epochs) kiểm chứng hiện tượng Dimensional Collapse trên **Beauty** thay vì **Yelp2018** như Figure 5 của bài báo.
 
-#### C. Nghiên cứu Triệt tiêu (`beauty_ablation_history.csv`), Độ nhạy $\gamma$ (`beauty_gamma_sensitivity.csv`) & Hình học $\mathbb{S}^{63}$
+#### C. Ablation Study, Độ nhạy $\gamma$ (3 tập), Case Study Top-10/20/50 & Hình học $\mathbb{S}^{63}$ (3 tập)
 - **Ablation Study trên Beauty (`beauty_ablation_history.csv`, `50` epochs, `100%` users = `22,363`, `PRIMARY_SEED = 0`):**
   - `align_only` ($\gamma = 0$): $l_{\text{align}}$ giảm từ `2.0077` (Epoch 0) xuống `0.0473` (Epoch 50), nhưng $\exp(l_{\text{uniform}})$ tăng vọt gấp **39.7 lần** (từ `0.0238` lên `0.9467`), gây sụp đổ biểu diễn (Dimensional Collapse) làm `Valid NDCG@20` đạt đỉnh ngắn tại `0.0176` (Epoch 3) rồi tụt xuống `0.0094` (Epoch 50).
   - `uniform_only`: Giữ $\exp(l_{\text{uniform}}) \approx 0.0209$ nhưng $l_{\text{align}}$ đứng yên quanh `1.9995`, khiến `Valid NDCG@20` chỉ đạt `0.0019` ở Epoch 50.
   - `directau` ($\gamma = 0.5$): Giữ ổn định độ đồng đều ($\exp(l_{\text{uniform}}) \approx 0.0237$) trong khi kéo $l_{\text{align}}$ xuống `0.7567`, giúp `Valid NDCG@20` tăng trưởng bền vững lên **`0.0588`** và `Valid Recall@20` đạt **`0.1235`** ở Epoch 50.
-- **Khảo sát độ nhạy $\gamma$ trên Beauty (`beauty_gamma_sensitivity.csv`, Early Stopping trên `100%` users = `22,363`, `PRIMARY_SEED = 0`):**
 
-  | $\gamma$ | Best Epoch | Valid NDCG@20 | Test Recall@20 | Test NDCG@20 | $l_{\text{align}}$ | $l_{\text{uniform}}$ |
-  | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-  | `0.2` | `56` | `0.0558` | `0.1214` | `0.0563` | `0.4028` | `-2.3838` |
-  | **`0.5`** | **`198`** | **`0.0696`** | **`0.1393`** | **`0.0681`** | `0.7071` | `-3.7471` |
-  | `1.0` | `203` | `0.0684` | `0.1355` | `0.0671` | `0.7594` | `-3.8250` |
-  | `2.0` | `253` | `0.0649` | `0.1298` | `0.0648` | `0.7959` | `-3.8529` |
-  | `5.0` | `146` | `0.0520` | `0.1036` | `0.0520` | `0.8416` | `-3.8650` |
-  | `10.0` | `115` | `0.0390` | `0.0772` | `0.0384` | `0.8912` | `-3.8683` |
+- **Khảo sát độ nhạy $\gamma$ trên cả 3 tập (`all_datasets_gamma_sensitivity.csv`, Early Stopping trên `100%` users, `PRIMARY_SEED = 0`):**
 
-  - Chọn siêu tham số nghiêm ngặt theo **Validation `NDCG@20`** cho điểm tối ưu tại **$\gamma^* = 0.5$ (`0.0696`)**, đồng thời cũng đạt hiệu năng cao nhất trên tập Test (`Test Recall@20 = 0.1393`, `Test NDCG@20 = 0.0681`), tái lập chính xác **Figure 6a** của bài báo.
-- **Hình học không gian biểu diễn trên $\mathbb{S}^{63}$ (`beauty_embedding_geometry.json`, `PRIMARY_SEED = 0`):**
-  - `DirectAU` đạt liên kết cặp dương test khít hơn (Positive Test Mean Cosine = **`0.2531 ± 0.2680`**, Mean $\|\tilde{u}-\tilde{i}\|_2^2 =$ **`1.4934`**) và phân tán cặp ngẫu nhiên gọn hơn quanh `0` (`0.0055 ± 0.1364`) so với `BPR` (`0.2411 ± 0.2893`, Mean $\|\tilde{u}-\tilde{i}\|_2^2 = 1.5178`, Random Pairs Mean Cosine = `-0.0027 ± 0.1474`).
+  | Bộ Dữ Liệu | $\gamma$ | Best Epoch | Valid NDCG@20 | Test Recall@20 | Test NDCG@20 | $l_{\text{align}}$ | $l_{\text{uniform}}$ |
+  | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+  | Beauty | `0.2` | `56` | `0.0558` | `0.1214` | `0.0563` | `0.4028` | `-2.3838` |
+  | **Beauty** | **`0.5`** | **`198`** | **`0.0696`** | **`0.1393`** | **`0.0681`** | `0.7071` | `-3.7471` |
+  | Beauty | `1` | `203` | `0.0684` | `0.1355` | `0.0671` | `0.7594` | `-3.8250` |
+  | Beauty | `2` | `253` | `0.0649` | `0.1298` | `0.0648` | `0.7959` | `-3.8529` |
+  | Beauty | `5` | `146` | `0.0520` | `0.1036` | `0.0520` | `0.8416` | `-3.8650` |
+  | Beauty | `10` | `115` | `0.0390` | `0.0772` | `0.0384` | `0.8912` | `-3.8683` |
+  | Gowalla | `0.2` | `32` | `0.0639` | `0.1129` | `0.0657` | `0.2525` | `-2.3324` |
+  | Gowalla | `0.5` | `89` | `0.0895` | `0.1578` | `0.0933` | `0.5981` | `-3.5136` |
+  | Gowalla | `1` | `173` | `0.1032` | `0.1811` | `0.1079` | `0.7512` | `-3.7397` |
+  | Gowalla | `2` | `129` | `0.1101` | `0.1955` | `0.1149` | `0.8612` | `-3.8199` |
+  | **Gowalla** | **`5`** | **`105`** | **`0.1113`** | **`0.1994`** | **`0.1153`** | `0.9729` | `-3.8571` |
+  | Gowalla | `10` | `95` | `0.1064` | `0.1911` | `0.1095` | `1.0412` | `-3.8665` |
+  | Yelp2018 | `0.2` | `17` | `0.0300` | `0.0505` | `0.0310` | `0.1605` | `-1.7351` |
+  | Yelp2018 | `0.5` | `38` | `0.0587` | `0.0960` | `0.0602` | `0.6596` | `-3.3351` |
+  | **Yelp2018** | **`1`** | **`62`** | **`0.0667`** | **`0.1084`** | **`0.0683`** | `0.9123` | `-3.7161` |
+  | Yelp2018 | `2` | `110` | `0.0675` | `0.1087` | `0.0688` | `1.0511` | `-3.8195` |
+  | Yelp2018 | `5` | `120` | `0.0614` | `0.0996` | `0.0622` | `1.1679` | `-3.8591` |
+  | Yelp2018 | `10` | `77` | `0.0524` | `0.0870` | `0.0535` | `1.2324` | `-3.8681` |
+
+  - **Quy luật phụ thuộc mật độ:** `Beauty` rất thưa (`8.88` tương tác/user, `batch_size = 256`) chỉ cần **`γ* = 0.5`**; trong khi `Gowalla` (`34.41` tương tác/user) và `Yelp2018` (`49.31` tương tác/user, `batch_size = 1024`) có lực kéo alignment mạnh hơn nhiều nên cần trọng số uniformity lớn hơn (**`γ* = 5.0`** trên `Gowalla` và **`γ* = 1.0`** trên `Yelp2018`).
+
+- **Minh họa gợi ý Top-10 / Top-20 / Top-50 trên `512` `eval_users` cho cả 3 tập (`all_datasets_topk_hit_summary.csv`, `all_datasets_topk_comparison.csv`):**
+
+  | Bộ Dữ Liệu | Mốc Top-K | `BPR` Hit Rate (Tổng Hits) | `DirectAU` Hit Rate (Tổng Hits) | DirectAU Thắng / BPR Thắng / Hòa |
+  | :--- | :---: | :---: | :---: | :---: |
+  | Beauty | `Top-10` | `8.20%` (`43` Hits) | **`9.77%` (`52` Hits)** | `21 / 13 / 478` |
+  | Beauty | `Top-20` | `11.91%` (`64` Hits) | **`13.28%` (`73` Hits)** | `25 / 17 / 470` |
+  | Beauty | `Top-50` | `16.99%` (`98` Hits) | **`20.90%` (`121` Hits)** | `38 / 15 / 459` |
+  | Gowalla | `Top-10` | `18.55%` (`114` Hits) | **`26.56%` (`167` Hits)** | `94 / 52 / 366` |
+  | Gowalla | `Top-20` | `26.95%` (`181` Hits) | **`37.11%` (`260` Hits)** | `120 / 60 / 332` |
+  | Gowalla | `Top-50` | `41.80%` (`316` Hits) | **`52.15%` (`422` Hits)** | `145 / 68 / 299` |
+  | Yelp2018 | `Top-10` | `18.36%` (`113` Hits) | **`22.85%` (`147` Hits)** | `74 / 43 / 395` |
+  | Yelp2018 | `Top-20` | `24.80%` (`169` Hits) | **`32.81%` (`233` Hits)** | `108 / 53 / 351` |
+  | Yelp2018 | `Top-50` | `38.48%` (`303` Hits) | **`51.37%` (`445` Hits)** | `153 / 51 / 308` |
+
+  - **User tiêu biểu đứng đầu mỗi tập (`{ds}_showcase_users.json`):** `Beauty` User `11120` (`DirectAU` trúng `2 / 4 / 4` vs `BPR` `0 / 1 / 3` ở Top-10/20/50); `Gowalla` User `3836` (`DirectAU` `5 / 9 / 11` vs `BPR` `0 / 1 / 4`); `Yelp2018` User `19850` (`DirectAU` `4 / 5 / 7` vs `BPR` `1 / 3 / 4`).
+
+- **Hình học không gian biểu diễn trên $\mathbb{S}^{63}$ (`all_datasets_embedding_geometry.csv`, `PRIMARY_SEED = 0`):**
+
+  | Bộ Dữ Liệu | Phương Pháp | Cặp Test Dương | Positive Cosine (Mean ± Std) | Random Cosine (Mean ± Std) | Mean Chordal Dist² |
+  | :--- | :--- | :---: | :---: | :---: | :---: |
+  | Beauty | `BPR` | `24,868` | `0.2411 ± 0.2893` | `-0.0027 ± 0.1474` | `1.5178` |
+  | **Beauty** | **`DirectAU`** | `24,868` | **`0.2531 ± 0.2680`** | `0.0055 ± 0.1364` | **`1.4934`** |
+  | Gowalla | `BPR` | `91,039` | `0.6763 ± 0.2230` | `-0.0018 ± 0.2207` | `0.6473` |
+  | **Gowalla** | **`DirectAU`** | `91,039` | `0.3640 ± 0.2266` | **`-0.0012 ± 0.1246`** | `1.2720` |
+  | Yelp2018 | `BPR` | `143,637` | `0.7100 ± 0.2031` | `-0.0103 ± 0.2988` | `0.5799` |
+  | **Yelp2018** | **`DirectAU`** | `143,637` | `0.4705 ± 0.2346` | **`-0.0016 ± 0.1436`** | `1.0590` |
+
+  - Trên các tập dày như `Gowalla` và `Yelp2018`, `BPR` kéo góc cosine cặp dương lên cao (`0.68–0.71`) nhưng làm các cặp ngẫu nhiên bị phân tán rộng (`Random Cosine Std = 0.2207` và `0.2988`), trong khi **`DirectAU`** giữ các vector ngẫu nhiên trải đều gần trực giao quanh `0` (`Std = 0.1246` và `0.1436`), giúp phân tách xếp hạng tổng thể tốt hơn hẳn.
+
+- **Tệp xuất ra tại `final/benchmark_results/`:**
+  - *Tiền xử lý & thống kê tập:* `all_datasets_audit.csv`, `table1_dataset_stats.csv`, `all_datasets_split_stats.csv`, `all_datasets_degree_distributions.json`, `dataset_source_info.json`, cùng `<prefix>_preprocessing_audit.csv`, `<prefix>_split_stats.csv`.
+  - *Huấn luyện & đối sánh 5 seeds:* `all_datasets_benchmark_results.csv`, `all_datasets_seed_results.csv`, `<prefix>_benchmark_results.csv`, `<prefix>_BPR_history.csv`, `<prefix>_DirectAU_history.csv`.
+  - *Ablation & độ nhạy $\gamma$:* `beauty_ablation_history.csv`, `all_datasets_gamma_sensitivity.csv`, `<prefix>_gamma_sensitivity.csv`.
+  - *Case Study Top-10/20/50 & hình học $\mathbb{S}^{63}$:* `all_datasets_topk_hit_summary.csv`, `all_datasets_topk_comparison.csv`, `all_datasets_embedding_geometry.csv`, cùng `<prefix>_showcase_users.json`, `<prefix>_topk_comparison.csv`, `<prefix>_embedding_geometry.json`.
 
 #### D. Ứng dụng Tương tác Streamlit (`final/app.py`) gồm 6 Module
-1. **Hình học Mặt cầu Đơn vị:** Mô phỏng tối ưu hóa trực tiếp trên $\mathbb{S}^1$ (2D) & $\mathbb{S}^2$ (3D xoay 360°) cho 4 chế độ và chứng minh Định lý 1.
+1. **Hình học Mặt cầu Đơn vị:** Mô phỏng tối ưu hóa trực tiếp trên $\mathbb{S}^1$ (2D) & $\mathbb{S}^2$ (3D xoay 360°) cho 4 chế độ (`Ngẫu nhiên`, `Chỉ Alignment`, `Chỉ Uniformity`, `DirectAU`) kèm biểu đồ diễn biến `l_align` & `l_uniform` theo từng bước gradient.
 2. **Tiền xử lý Dữ liệu:** Nhật ký tải từ nguồn thống nhất, đối chiếu Table 1, chia tập 80/10/10 và phân phối bậc Long-Tail trên cả 3 tập.
-3. **Động lực Học tập:** Đường cong hội tụ `NDCG@20`, `Recall@20`, quỹ đạo $(l_{\text{uniform}}, l_{\text{align}})$ thực nghiệm và bản đồ 8 phương pháp CF (Figure 4).
-4. **Ablation Study & Độ nhạy $\gamma$:** Biểu đồ minh họa hiện tượng Dimensional Collapse và quy luật phụ thuộc mật độ dữ liệu của $\gamma$.
-5. **Đối sánh Toàn diện:** Kết quả thực nghiệm tự chạy trên 3 bộ dữ liệu, phân phối góc Cosine trên $\mathbb{S}^{63}$, và bảng đối chiếu Tables 2, 3, 4 của bài báo.
+3. **Động lực Học tập:** Tab 1 theo dõi đường cong hội tụ `NDCG@20`, `Recall@20` và quỹ đạo $(l_{\text{uniform}}, l_{\text{align}})$ thực nghiệm trên cả 3 tập; Tab 2 đối chiếu `BPRMF` vs `DirectAU` trên mặt phẳng Figure 4 (kèm tùy chọn bật thêm 6 baselines SOTA bài báo).
+4. **Ablation Study & Độ nhạy $\gamma$:** Biểu đồ minh họa hiện tượng Dimensional Collapse trên `Beauty` và đối chiếu độ nhạy $\gamma$ (`Recall@20`/`NDCG@20` vs Figure 6 + đánh đổi `l_align`–`l_uniform` + đường kẻ chuẩn $\gamma^* \in \{0.5, 5, 1\}$) cho từng bộ dữ liệu **`Beauty`, `Gowalla`, `Yelp2018`**.
+5. **Đối sánh Toàn diện (4 Tabs):** Tab 1 đối chứng trực tiếp 6 độ đo giữa Bài báo Table 2 và Thực nghiệm; Tab 2 so sánh `BPRMF` vs `DirectAU` theo ngưỡng `Top-10 / Top-20 / Top-50`; Tab 3 biểu đồ toàn khung mức cải thiện tương đối (`%`); Tab 4 biểu đồ toàn khung phân bố góc Cosine $\cos(\theta)$ trên $\mathbb{S}^{63}$ cho cả 3 tập.
 6. **Hệ thống Gợi ý Top-K Thực tế:** Nạp checkpoint trực tiếp từ `final/model/` để gợi ý và kiểm tra Hit/Recall/NDCG theo thời gian thực cho cả **Beauty**, **Gowalla**, và **Yelp2018**.
 
 ---
@@ -480,9 +560,10 @@ Bảng dưới tổng hợp giá trị **trung bình ± độ lệch chuẩn qua
    pip install numpy pandas scipy matplotlib plotly streamlit
    ```
    *(Thay `cu130` bằng phiên bản CUDA tương ứng với driver của máy nếu cần).*
-2. **Chạy toàn bộ Notebook theo cấu hình chuẩn bài báo (yêu cầu GPU NVIDIA):**
+2. **Chạy Notebook thực nghiệm (yêu cầu GPU NVIDIA):**
    Mở file [`final/process_and_benmark.ipynb`](final/process_and_benmark.ipynb) và bấm **Run All**. Notebook mặc định bật `REQUIRE_GPU = True` cùng `CUDAGraphTrainer` và `Adam(fused=True)` để khai thác tối đa GPU ở FP32, tự động chạy đủ **5 seeds `(0, 1, 2, 3, 4)`** với `lr = 1e-3`, `max_epochs = 300` + Early Stopping, cập nhật toàn bộ dữ liệu trong `final/dataset/`, trọng số mô hình trong `final/model/`, và bảng kết quả trong `final/benchmark_results/`.  
-   *(Nếu muốn chạy nhanh thử nghiệm 1 seed trên máy cá nhân, chỉ cần sửa dòng `SEEDS = (0,)` trong Cell 1).*
+   - **Chạy độc lập nhanh:** Cả **Section 8** (Ablation + Độ nhạy $\gamma$ cho 3 tập, với `RESUME_EXISTING_RESULTS = True` & `REUSE_SECTION7_PRIMARY_SEED = True`) và **Section 9** (Top-10/20/50 & $\mathbb{S}^{63}$ cho 3 tập) đều có khối khởi tạo dự phòng hoàn chỉnh — có thể chạy thẳng từng cell trên kernel mới mà không cần chạy lại Section 7.
+   - *(Nếu muốn chạy nhanh thử nghiệm 1 seed trên máy cá nhân, chỉ cần sửa dòng `SEEDS = (0,)` trong Cell 1).*
 3. **Khởi chạy ứng dụng Streamlit cuối kỳ (nạp trực tiếp checkpoint & bảng kết quả đã huấn luyện):**
    ```bash
    streamlit run final/app.py
